@@ -1,0 +1,9 @@
+/HomeCentreAndroid/.idea/
+/HomeCentreAndroid/.gradle/
+/HomeCentreAndroid/.kotlin/
+/HomeCentreAndroid/build/
+/HomeCentreAndroid/local.properties
+/Home Centre/.obsidian
+*.log
+*.jks
+*.keystore
