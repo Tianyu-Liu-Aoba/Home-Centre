@@ -1,0 +1,26 @@
+{
+  "api": 1,
+  "author": "Home Centre",
+  "version": 1,
+  "id": "homecentre.focus",
+  "name": "Focus session",
+  "description": "Keep track of finished sessions and open your music controls between breaks.",
+  "blocks": [
+    {
+      "type": "counter",
+      "key": "session",
+      "label": "Sessions finished",
+      "max": 4
+    },
+    {
+      "type": "open",
+      "label": "Timer",
+      "target": "timer"
+    },
+    {
+      "type": "open",
+      "label": "Music",
+      "target": "music"
+    }
+  ]
+}

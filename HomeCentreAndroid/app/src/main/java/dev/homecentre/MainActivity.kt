@@ -15,8 +15,8 @@ import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.*
 import java.util.concurrent.atomic.AtomicReference
 
-enum class Tab(val title: String) { HOME("Home"), DEVICES("Control centre"), SAVED("Saved"), AGENT("Agent"), SETTINGS("Settings") }
-enum class Sheet { PEOPLE, TIMER, MUSIC, PAIR, HOME, AGENT, CLIP, READ, STYLE, AIRPLAY, CAST, WEATHER }
+enum class Tab(val title: String) { HOME("Home"), DEVICES("Control centre"), SAVED("Saved"), AGENT("Agent"), SETTINGS("Settings"), MARKET("Plugin marketplace"), STOCK("Household stock") }
+enum class Sheet { PEOPLE, TIMER, MUSIC, PAIR, HOME, AGENT, CLIP, READ, STYLE, AIRPLAY, CAST, WEATHER, CALENDARS, EVENT, FONTS, LYRICS, RECIPE, COOK, FIND }
 
 val LocalHub = staticCompositionLocalOf<Hub> { error("Missing hub") }
 val hub: Hub @Composable get() = LocalHub.current
@@ -27,14 +27,32 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        Casting.restore(this)
         if (savedInstanceState == null && intent.action == Intent.ACTION_SEND) {
             state.review(intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString().orEmpty())
         }
+        if (savedInstanceState == null) handleStock(intent)
         setContent { CompositionLocalProvider(LocalHub provides state) { Dashboard() } }
+    }
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        handleStock(intent)
+    }
+    private fun handleStock(intent: Intent) {
+        if (intent.action != STOCK_ACTION) return
+        val uri = intent.data ?: return
+        if (uri.scheme != "homecentre" || uri.host != "stock" || uri.pathSegments.size != 2) return
+        val (profile, id) = uri.pathSegments
+        if (profile != state.member.id) state.tell("Switch to the profile that received this alert.")
+        else state.plugins.find(id)?.takeIf { it.stock }?.let(state::openStock)
     }
     override fun onStop() {
         state.stopPairing()
         super.onStop()
+    }
+    override fun onUserInteraction() {
+        super.onUserInteraction()
+        state.pauseFaceChecks()
     }
     fun launch(target: Intent) {
         runCatching { startActivity(target) }.onFailure { state.tell("This action isn't available on this tablet.") }
@@ -49,19 +67,64 @@ class MainActivity : ComponentActivity() {
 
 class Hub(private val app: Application) : AndroidViewModel(app) {
     val storage = Household(app)
+    val recognition = RecognitionPorts()
+    internal val faceEngine by lazy { FaceEngine(app.assets) }
+    internal var faceKeepAwake by mutableStateOf(false)
+    internal var faceDashboardVisible by mutableStateOf(false)
+    internal var faceStatus by mutableStateOf<FaceStatus?>(null)
+    internal var facePauseUntil = 0L
+        private set
+    internal fun pauseFaceChecks() {
+        facePauseUntil = maxOf(facePauseUntil, android.os.SystemClock.elapsedRealtime() + 1_500)
+    }
     val profiles: ProfilePort = storage
     val accounts: AccountPort = storage
     var member by mutableStateOf(profiles.active())
+    var fonts by mutableStateOf(storage.typeSettings(member))
+    var lyrics by mutableStateOf(storage.setting(member,"lyrics"))
+    val lyricCache = android.util.LruCache<SongKey, LyricSheet>(10)
+    var agenda by mutableStateOf(Agenda(storage, member, viewModelScope))
     var clips by mutableStateOf(storage.clips(member))
     var selection by mutableStateOf<Clip?>(null)
+    var showDevices by mutableStateOf(false)
     var tab by mutableStateOf(Tab.HOME)
+    internal var stockId by mutableStateOf<String?>(null)
+    internal fun openStock(plugin: Plugin) {
+        stockId = plugin.id
+        sheet = null
+        tab = Tab.STOCK
+    }
+    var pluginDialog by mutableStateOf(false)
     var sheet by mutableStateOf<Sheet?>(null)
+    var cookingCards by mutableIntStateOf(0)
     var awake by mutableStateOf(storage.setting(member,"awake"))
+    var followSystem by mutableStateOf(storage.setting(member,"systemTheme"))
     var dynamic by mutableStateOf(storage.setting(member,"dynamic"))
     var brightness by mutableFloatStateOf(-1f)
     val clock = KitchenTimer(app)
     var timer by mutableStateOf(clock.read())
     var wallpaper by mutableStateOf(storage.value(member, "wallpaper"))
+    var accent by mutableIntStateOf(storage.value(member,"accent").toIntOrNull() ?: 3)
+    internal var plugins by mutableStateOf(PluginLibrary(storage,member))
+    internal var layout by mutableStateOf(plugins.layout())
+    var focusMode by mutableStateOf(storage.setting(member, "focusMode"))
+        private set
+    fun useFocusMode(enabled: Boolean) {
+        focusMode = enabled
+        storage.setting(member, "focusMode", enabled)
+    }
+    internal fun tileTitle(tile: TileId) = plugins.find(tile.pluginId)?.name ?: tile.title
+    internal fun saveLayout(value: CardLayout) {
+        layout = value
+        storage.value(member, "cards", value.encode())
+    }
+    internal var scheme by mutableStateOf(readScheme(storage.value(member, "scheme")))
+    fun chooseAccent(index: Int) {
+        accent = index
+        storage.value(member, "accent", index.toString())
+    }
+    var adaptive by mutableStateOf(!storage.setting(member, "fixedCards"))
+    var showNotices by mutableStateOf(storage.setting(member, "showNotices"))
     var analogue by mutableStateOf(storage.setting(member, "analogue"))
     var city by mutableStateOf(storage.value(member, "city"))
     val music = Music(app)
@@ -71,7 +134,14 @@ class Hub(private val app: Application) : AndroidViewModel(app) {
     var status by mutableStateOf("")
     var busy by mutableStateOf(false)
     var prompt by mutableStateOf("")
+    internal var agentRevision by mutableIntStateOf(0)
+    internal var homeRevision by mutableIntStateOf(0)
+    internal var sharingRevision by mutableIntStateOf(0)
+    internal var conversation by mutableStateOf(emptyList<ChatTurn>())
+        private set
     var reply by mutableStateOf("")
+    internal var chatFailed by mutableStateOf(false)
+        private set
     var asking by mutableStateOf(false)
     private var homeJob: Job? = null
     private var chatJob: Job? = null
@@ -81,16 +151,32 @@ class Hub(private val app: Application) : AndroidViewModel(app) {
     private var pairingJob: Job? = null
 
     fun tell(message: String) = Toast.makeText(app, message, Toast.LENGTH_SHORT).show()
-    fun switchTo(id: String) {
+    fun switchTo(id: String, automatic: Boolean = false) {
+        facePauseUntil = android.os.SystemClock.elapsedRealtime() + if (automatic) 2_000 else 3_000
         stopPairing()
         profiles.select(id)
+        agenda.cancel()
         member = profiles.active()
+        fonts = storage.typeSettings(member)
+        lyrics = storage.setting(member,"lyrics")
+        lyricCache.evictAll()
+        agenda = Agenda(storage, member, viewModelScope)
         clips = storage.clips(member)
         wallpaper = storage.value(member, "wallpaper")
+        accent = storage.value(member,"accent").toIntOrNull() ?: 3
+        plugins = PluginLibrary(storage,member)
+        layout = plugins.layout()
+        focusMode = storage.setting(member, "focusMode")
+        scheme = readScheme(storage.value(member, "scheme"))
+        adaptive = !storage.setting(member, "fixedCards")
+        showNotices = storage.setting(member, "showNotices")
         analogue = storage.setting(member, "analogue")
         city = storage.value(member, "city")
         selection = null
         sheet = null
+        pluginDialog = false
+        stockId = null
+        followSystem = storage.setting(member,"systemTheme")
         tab = Tab.HOME
         awake = storage.setting(member,"awake")
         dynamic = storage.setting(member,"dynamic")
@@ -100,9 +186,11 @@ class Hub(private val app: Application) : AndroidViewModel(app) {
     }
     fun clearAgent() {
         chatJob?.cancel()
+        conversation = emptyList()
         asking = false
         prompt = ""
         reply = ""
+        chatFailed = false
     }
     fun clearHome() {
         homeJob?.cancel()
@@ -124,9 +212,12 @@ class Hub(private val app: Application) : AndroidViewModel(app) {
         selection = Clip("", text.take(16000))
         sheet = Sheet.CLIP
     }
-    fun save(items: List<Clip>) {
+    internal fun storeClips(items: List<Clip>) {
         storage.store(member, items)
         clips = items
+    }
+    fun save(items: List<Clip>) {
+        storeClips(items)
         selection = null
         tab = Tab.SAVED
         sheet = null
@@ -153,16 +244,21 @@ class Hub(private val app: Application) : AndroidViewModel(app) {
         val text = prompt.trim()
         if (asking || text.isBlank()) return
         val user = member
+        val previous = conversation
         asking = true
         reply = ""
+        chatFailed = false
         chatJob = viewModelScope.launch {
             try {
                 reply = withContext(Dispatchers.IO) {
-                    val agent: AgentPort = ChatAgent(requireNotNull(accounts.account(user, Provider.AGENT)))
-                    agent.ask(text)
+                    val agent = ChatAgent(requireNotNull(accounts.account(user, Provider.AGENT)))
+                    agent.chat(text, previous)
                 }
+                conversation = (previous + ChatTurn(text, reply)).takeLast(8)
+                prompt = ""
             } catch (e: Exception) {
                 ensureActive()
+                chatFailed = true
                 reply = e.summary()
             } finally { if (isActive) asking = false }
         }

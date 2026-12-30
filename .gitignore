@@ -4,6 +4,7 @@
 /HomeCentreAndroid/build/
 /HomeCentreAndroid/local.properties
 /Home Centre/.obsidian
+/.codex-attachments/
 *.log
 *.jks
 *.keystore

@@ -1,0 +1,30 @@
+{
+  "api": 1,
+  "author": "Home Centre",
+  "version": 1,
+  "id": "homecentre.kitchen",
+  "name": "Kitchen prep",
+  "description": "Tick off prep tasks and jump straight to recipes or the kitchen timer.",
+  "blocks": [
+    {
+      "type": "check",
+      "label": "Gather ingredients",
+      "key": "ingredients"
+    },
+    {
+      "type": "check",
+      "label": "Preheat oven",
+      "key": "oven"
+    },
+    {
+      "type": "open",
+      "label": "Recipes",
+      "target": "saved"
+    },
+    {
+      "type": "open",
+      "label": "Set a timer",
+      "target": "timer"
+    }
+  ]
+}

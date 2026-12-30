@@ -2,11 +2,12 @@
 <html lang="en"><meta name="viewport" content="width=device-width,initial-scale=1"><meta charset="utf-8">
 <title>Home Centre</title>
 <style>
-body{font:17px system-ui;margin:auto;max-width:480px;padding:7vw;color:#302442;background:#faf5ff}
-h1{letter-spacing:-2px;font-size:40px;margin-bottom:32px}section{background:#e9ddff;border-radius:34px;padding:24px;margin-bottom:16px}
-h2{margin-top:0;font-size:22px}button,textarea{border:0;font:inherit;color:inherit;padding:15px;border-radius:24px;background:white}
-div{display:flex;gap:6px}button{flex:auto;cursor:pointer}button:active{opacity:.72}button.main{background:#56379b;color:white}
-textarea{width:100%;box-sizing:border-box;height:165px;margin-bottom:12px;resize:vertical}section+section{background:#ffddc7}
+body{font:17px system-ui;margin:auto;max-width:480px;padding:7vw;color:#f3f1fc;background:#131315;color-scheme:dark}
+h1{letter-spacing:-2px;font-size:40px;margin-bottom:32px}section{background:#252528;border-radius:34px;padding:24px;margin-bottom:16px}
+h2{margin-top:0;font-size:22px}button,textarea{border:0;font:inherit;color:inherit;padding:15px;border-radius:24px;background:#37373e}
+div{display:flex;gap:6px}button{flex:auto;cursor:pointer}button:active{opacity:.72}button.main{background:#b4c6ff;color:#102243;font-weight:600}
+textarea{width:100%;box-sizing:border-box;height:165px;margin-bottom:12px;resize:vertical}h2::before{content:"";display:inline-block;width:14px;height:14px;border-radius:50%;background:#adf1d4;margin-right:10px}
+section+section h2::before{background:#ffbb96}button{min-height:52px;transition:background .2s,border-radius .2s}button:active{border-radius:14px}
 </style><h1>Home Centre</h1>
 <section><h2>Now playing</h2><div><button onclick="send('previous')">Back</button><button class="main" onclick="send('toggle')">Play / pause</button><button onclick="send('next')">Next</button></div></section>
 <section><h2>Send to tablet</h2><textarea maxlength="4000" placeholder="A link, recipe or note"></textarea><button class="main" onclick="send('send')">Send for review</button></section>

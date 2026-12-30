@@ -61,27 +61,31 @@ fun localTime(time: Long) = Instant.ofEpochMilli(time).atZone(ZoneId.systemDefau
         val image = photo
         if (image != null) Image(image,null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         else Canvas(Modifier.fillMaxSize()) {
-            val warm = name == "ember"
-            val w = size.width
-            val hgt = size.height
-            drawRect(Brush.linearGradient(if (warm) listOf(Color(0xff511e46),Color(0xffeb8278),Color(0xff41336f))
-                else listOf(Color(0xff262f6b),Color(0xff6785bf),Color(0xff5c4496))))
-            fun wave(top: Float, rise: Float, slope: Float, a: Color, b: Color) {
-                val path = Path().apply {
-                    moveTo(0f,hgt*top)
-                    cubicTo(w*.37f,hgt*(top-rise), w*.64f,hgt*(slope+rise), w,hgt*slope)
-                    lineTo(w,hgt); lineTo(0f,hgt); close()
-                }
-                drawPath(path, Brush.linearGradient(listOf(a,b),Offset(0f,hgt*top),Offset(w,hgt*slope)))
-            }
-            wave(.1f,.65f,.24f, if(warm) peach else Color(0xff9adedd), Color(0xff574ca0))
-            wave(.54f,.3f,.06f, if(warm) Color(0xffb6495a) else Color(0xff245575), if(warm) peach else Color(0xffa89afb))
-            wave(.79f,.1f,.31f, Color(0xff141e49), if(warm) Color(0xffd76050) else Color(0xff444092))
-            wave(.92f,.65f,.64f,if(warm) Color(0xffb44868) else Color(0xff428d96), Color(0xff251947))
-            wave(1.1f,.37f,.84f, Color(0xff173447), Color(0xff433571))
+            drawWaves(name)
         }
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Transparent,Color.Transparent,ink.copy(.38f)))))
     }
+}
+
+internal fun DrawScope.drawWaves(name: String) {
+    val warm = name == "ember"
+    val w = size.width
+    val hgt = size.height
+    drawRect(Brush.linearGradient(if (warm) listOf(Color(0xff511e46),Color(0xffeb8278),Color(0xff41336f))
+        else listOf(Color(0xff262f6b),Color(0xff6785bf),Color(0xff5c4496))))
+    fun wave(top: Float, rise: Float, slope: Float, a: Color, b: Color) {
+        val path = Path().apply {
+            moveTo(0f,hgt*top)
+            cubicTo(w*.37f,hgt*(top-rise), w*.64f,hgt*(slope+rise), w,hgt*slope)
+            lineTo(w,hgt); lineTo(0f,hgt); close()
+        }
+        drawPath(path, Brush.linearGradient(listOf(a,b),Offset(0f,hgt*top),Offset(w,hgt*slope)))
+    }
+    wave(.1f,.65f,.24f, if(warm) Color(0xffffb495) else Color(0xff9adedd), Color(0xff574ca0))
+    wave(.54f,.3f,.06f, if(warm) Color(0xffb6495a) else Color(0xff245575), if(warm) Color(0xffffb495) else Color(0xffa89afb))
+    wave(.79f,.1f,.31f, Color(0xff141e49), if(warm) Color(0xffd76050) else Color(0xff444092))
+    wave(.92f,.65f,.64f,if(warm) Color(0xffb44868) else Color(0xff428d96), Color(0xff251947))
+    wave(1.1f,.37f,.84f, Color(0xff173447), Color(0xff433571))
 }
 
 @Composable fun Appearance() {
@@ -89,6 +93,9 @@ fun localTime(time: Long) = Instant.ofEpochMilli(time).atZone(ZoneId.systemDefau
     val ctx = activity
     fun choose(name: String) {
         h.wallpaper = name
+        if (h.accent < 3) h.chooseAccent(3)
+        h.dynamic = false
+        h.storage.setting(h.member, "dynamic", false)
         h.storage.value(h.member, "wallpaper", name)
     }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -97,7 +104,7 @@ fun localTime(time: Long) = Instant.ofEpochMilli(time).atZone(ZoneId.systemDefau
             choose(uri.toString())
         }.onFailure { h.tell("Choose a photo that is stored on the tablet.") }
     }
-    Text("Clock", fontWeight = FontWeight.SemiBold)
+    Text("Clock", fontWeight = FontWeight.SemiBold.adjusted())
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         listOf("Digital","Analogue").forEachIndexed { index, label ->
             FilterChip(h.analogue == (index == 1), {
@@ -106,12 +113,18 @@ fun localTime(time: Long) = Instant.ofEpochMilli(time).atZone(ZoneId.systemDefau
             }, { Text(label) })
         }
     }
-    Text("Wallpaper for ${h.member.name}", fontWeight = FontWeight.SemiBold)
+    Toggle("Focus wall", h.focusMode, h::useFocusMode)
+    if (h.focusMode) Text("Drag to focus. Tap to add up to four tiles, double-tap for one or triple-tap for full screen. Use the size button on each focused tile to resize it. Hold and drag to swap positions.",
+        style = MaterialTheme.typography.bodyMedium)
+    Text("Wallpaper for ${h.member.name}", fontWeight = FontWeight.SemiBold.adjusted())
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         FilterChip(h.wallpaper.isEmpty(), { choose("") }, { Text("Lagoon") })
         FilterChip(h.wallpaper == "ember", { choose("ember") }, { Text("Sunset") })
     }
     FilledTonalButton({ picker.launch(arrayOf("image/*")) }) { Text("Choose a photo") }
+    ColourPicker()
+    ApplyWallpaper()
+    OutlinedButton({ h.sheet = Sheet.FONTS }) { Text("Typography") }
     Button({ h.sheet = null }) { Text("Done") }
 }
 
@@ -131,28 +144,38 @@ fun DrawScope.flower(petals: Int, shade: Color, depth: Float = .055f) {
     val h = hub
     val local = localTime(h.now)
     val dial = h.analogue
-    BoxWithConstraints(Modifier.fillMaxSize().clickable(onClickLabel = "Switch clock style") {
+    val dialTint = mint
+    val full = LocalFullWidget.current
+    BoxWithConstraints(Modifier.fillMaxSize().widgetSurface("Switch clock style") {
         h.analogue = !dial
         h.storage.setting(h.member, "analogue", !dial)
     }.padding(25.dp)) {
-        val diameter = minOf(maxWidth*(if(dial) .57f else .29f),maxHeight)
+        val stacked = full && dial && maxWidth < maxHeight
+        val diameter = if (stacked) minOf(maxWidth,maxHeight*.74f) else minOf(maxWidth*.52f,maxHeight)
         val digits = local.format(DateTimeFormatter.ofPattern("HH:mm"))
-        Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        val centred = full && (!dial || stacked)
+        Box(Modifier.fillMaxSize()) {
+            val info = if (stacked) Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                else Modifier.align(Alignment.CenterStart).fillMaxWidth().padding(end = if (dial) diameter+10.dp else 0.dp)
+            Column(info, horizontalAlignment = if (centred) Alignment.CenterHorizontally else Alignment.Start,
+                verticalArrangement = Arrangement.spacedBy(if (dial) 12.dp else 2.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Icon(if (local.hour in 6..18) icons.WbSunny else icons.Nightlight, null, tint = peach)
-                    Text(local.format(DateTimeFormatter.ofPattern("EEEE")), color = peach,
-                        fontWeight = FontWeight.SemiBold, fontSize = 21.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(local.format(DateTimeFormatter.ofPattern("EEEE")), color = peach, fontFamily = headingFamily,
+                        fontWeight = FontWeight.SemiBold.adjusted(), fontSize = if (full) 32.sp else 21.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                BasicText(digits, style = TextStyle(fontSize = 104.sp, letterSpacing = (-.064f).em,
-                    color = frost, fontWeight = FontWeight.Medium), maxLines = 1,
-                    autoSize = TextAutoSize.StepBased(28.sp, if (dial) 54.sp else 116.sp, 2.sp))
-                Text(local.format(DateTimeFormatter.ofPattern("d MMMM yyyy")), color = sky, fontSize = 19.sp)
+                if (!dial) BasicText(digits, if (full) Modifier.fillMaxWidth().weight(1f,fill = false) else Modifier,
+                    style = TextStyle(fontFamily = numberFont, fontSize = 104.sp, letterSpacing = (-.05f).em,
+                    textAlign = if (full) androidx.compose.ui.text.style.TextAlign.Center else androidx.compose.ui.text.style.TextAlign.Start,
+                    color = frost, fontWeight = FontWeight.Medium.adjusted()), maxLines = 1,
+                    autoSize = TextAutoSize.StepBased(28.sp, if (full) 420.sp else 155.sp, 2.sp))
+                Text(local.format(DateTimeFormatter.ofPattern("d MMMM yyyy")), color = sky, fontSize = if (full) 27.sp else if (dial) 21.sp else 19.sp)
             }
-            Canvas(Modifier.size(diameter)) {
+            val ink = LocalAccents.current.ink
+            val secondHand = LocalAccents.current.strong
+            if (dial) Canvas(Modifier.align(if (stacked) Alignment.TopCenter else Alignment.CenterEnd).size(diameter)) {
                 val r = size.width/2
-                flower(12, mint, .035f)
+                flower(12, dialTint, .035f)
                 fun unit(n:Float): Offset {
                     val a = (n*PI/30).toFloat()
                     return Offset(sin(a), -cos(a))
@@ -162,7 +185,7 @@ fun DrawScope.flower(petals: Int, shade: Color, depth: Float = .055f) {
                     drawLine(c,center,center+unit(n)*len*r, thick*r,cap=StrokeCap.Round)
                 hand(local.hour*5+local.minute/12f,.42f,.105f,ink)
                 hand(local.minute+local.second/60f,.65f,.065f,ink)
-                hand(local.second.toFloat(),.74f,.026f,Color(0xffbe502c))
+                hand(local.second.toFloat(),.74f,.026f,secondHand)
                 drawCircle(ink,r*.07f)
             }
         }
@@ -173,10 +196,11 @@ fun DrawScope.flower(petals: Int, shade: Color, depth: Float = .055f) {
     val h = hub
     val player = remember(h.now) { h.music.current() }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
-        IconButton({ h.music.command("previous") }) { Icon(icons.SkipPrevious, "Previous") }
-        FilledIconButton({ h.music.command("toggle") }, Modifier.size(56.dp)) {
-            if (player?.playing == true) Icon(icons.Pause, "Pause") else Icon(icons.PlayArrow, "Play")
+        FilledTonalIconButton({ h.music.command("previous") },Modifier.size(48.dp)) { Icon(icons.SkipPrevious, "Previous",Modifier.size(24.dp)) }
+        FilledIconButton({ h.music.command("toggle") }, Modifier.size(48.dp)) {
+            if (player?.playing == true) Icon(icons.Pause, "Pause",Modifier.size(24.dp))
+            else Icon(icons.PlayArrow, "Play",Modifier.size(24.dp))
         }
-        IconButton({ h.music.command("next") }) { Icon(icons.SkipNext, "Next") }
+        FilledTonalIconButton({ h.music.command("next") },Modifier.size(48.dp)) { Icon(icons.SkipNext, "Next",Modifier.size(24.dp)) }
     }
 }

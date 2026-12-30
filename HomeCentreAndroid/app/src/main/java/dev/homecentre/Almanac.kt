@@ -47,7 +47,7 @@ data class Place(val label: String, val latitude: Double, val longitude: Double)
     }
 }
 
-private data class Forecast(val degrees: Int, val code: Int, val high: Int, val low: Int, val wind: Int, val time: String)
+internal data class Forecast(val degrees: Int, val code: Int, val high: Int, val low: Int, val wind: Int, val time: String)
 private fun fetch(address: String): JSONObject {
     val conn = URL(address).openConnection() as javax.net.ssl.HttpsURLConnection
     try {
@@ -80,6 +80,7 @@ fun conditions(code: Int) = when(code) {
 }
 
 @Composable fun CityPicker() {
+    val nav = cardActions
     val h = hub
     var text by remember { mutableStateOf("") }
     var places by remember { mutableStateOf(emptyList<Place>()) }
@@ -112,7 +113,7 @@ fun conditions(code: Int) = when(code) {
     fun save(value: String) {
         h.city = value
         h.storage.value(h.member,"city",value)
-        h.sheet = null
+        nav.back()
     }
     Text("Open-Meteo receives your search and the selected city's coordinates. No GPS access is used.")
     OutlinedTextField(text,{ text = it.take(80) },Modifier.fillMaxWidth(),singleLine = true, enabled = !busy,
@@ -124,11 +125,10 @@ fun conditions(code: Int) = when(code) {
     if (h.city.isNotEmpty()) TextButton({ save("") }) { Text("Remove weather location") }
 }
 
-@Composable fun Almanac() {
+internal data class WeatherState(val city: Place?, val data: Forecast?, val failed: Boolean, val retry: () -> Unit)
+
+@Composable internal fun rememberWeather(): WeatherState {
     val h = hub
-    val ctx = activity
-    val page = rememberPagerState { 2 }
-    val scope = rememberCoroutineScope()
     val city = remember(h.city) { Place.decode(h.city) }
     var weather by remember(city) { mutableStateOf<Forecast?>(null) }
     var failed by remember(city) { mutableStateOf(false) }
@@ -145,39 +145,50 @@ fun conditions(code: Int) = when(code) {
             }
         }
     }
-    val data = weather
+    return WeatherState(city, weather, failed) { retry++ }
+}
+
+@Composable internal fun WeatherDetails(weather: WeatherState, back: (() -> Unit)? = null) {
+    val nav = cardActions
+    val h = hub
+    val ctx = activity
+    val (city,data,failed,retry) = weather
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(city?.label ?: "Local weather",Modifier.weight(1f),fontFamily = headingFamily,fontSize = 21.sp, fontWeight = FontWeight.Bold.adjusted(),
+                maxLines = 2,overflow = TextOverflow.Ellipsis)
+            if(city != null) IconButton({ nav.open(Sheet.WEATHER) }) { Icon(icons.EditLocation,"Change city") }
+            if (back != null) IconButton(back) { Icon(icons.ExpandLess,"Show calendar") }
+        }
+        if (city == null) {
+            Text("Choose a city for local temperature, wind and today’s high and low.", color = sky)
+            FilledTonalButton({ nav.open(Sheet.WEATHER) }) { Text("Choose city") }
+        } else {
+            if (data != null) {
+                Text("${data.degrees}°C", fontSize = 44.sp, fontWeight = FontWeight.Medium.adjusted())
+                Text("${conditions(data.code)}  ·  Wind ${data.wind} km/h")
+                Text("High ${data.high}°  ·  Low ${data.low}°  ·  ${data.time} local",color = sky)
+            } else if (!failed) CircularProgressIndicator(color = mint)
+            if (failed) TextButton(retry) { Text("Update failed · Retry",color = peach) }
+        }
+        Text("Weather by Open-Meteo",Modifier.clickable { ctx.open("https://open-meteo.com/") },color = sky, fontSize = 13.sp)
+    }
+}
+
+@Composable internal fun Almanac(weather: WeatherState) {
+    val h = hub
+    val page = rememberPagerState { 2 }
+    val scope = rememberCoroutineScope()
+    val (city,data,failed) = weather
     Row(Modifier.fillMaxSize().padding(start = 24.dp,end = 8.dp,top = 20.dp,bottom = 20.dp),
         verticalAlignment = Alignment.CenterVertically) {
-        VerticalPager(page,Modifier.weight(1f).fillMaxHeight(), pageSpacing = 28.dp) { i ->
+        // The focus wall owns swipes. Weather and calendar still have tap targets.
+        VerticalPager(page,Modifier.weight(1f).fillMaxHeight(), pageSpacing = 28.dp,
+            userScrollEnabled = !h.focusMode || LocalFullWidget.current) { i ->
             if (i == 0) {
-                val today = localTime(h.now).toLocalDate()
-                var offset by rememberSaveable { mutableIntStateOf(0) }
-                val week = today.plusWeeks(offset.toLong()).with(DayOfWeek.MONDAY)
-                val date = if (offset == 0) today else week
-                Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceBetween) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(icons.CalendarToday,null,tint = sky)
-                        Spacer(Modifier.width(10.dp))
-                        Text(date.format(DateTimeFormatter.ofPattern("MMMM yyyy")),Modifier.weight(1f).clickable { offset = 0 },
-                            fontSize = 21.sp,fontWeight = FontWeight.SemiBold,maxLines = 1,overflow = TextOverflow.Ellipsis)
-                        IconButton({ offset-- }) { Icon(icons.ChevronLeft,"Previous week") }
-                        IconButton({ offset++ }) { Icon(icons.ChevronRight,"Next week") }
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                        repeat(7) { index ->
-                            val day = week.plusDays(index.toLong())
-                            val current = day == today
-                            Column(Modifier.weight(1f).clip(CircleShape).background(if(current) sky else Color.Transparent)
-                                .clickable {
-                                    val instant = day.atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
-                                    ctx.launch(Intent(Intent.ACTION_VIEW,"content://com.android.calendar/time/$instant".toUri()))
-                                }.padding(vertical = 13.dp),horizontalAlignment = Alignment.CenterHorizontally) {
-                                Text(day.format(DateTimeFormatter.ofPattern("EEEEE")),fontSize = 14.sp,color = if(current) ink else sky)
-                                Spacer(Modifier.height(7.dp))
-                                Text(day.dayOfMonth.toString(),fontSize = 21.sp,fontWeight = FontWeight.SemiBold,color = if(current) ink else frost)
-                            }
-                        }
-                    }
+                Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    AgendaWidget(Modifier.weight(1f))
                     Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(19.dp)).background(frost.copy(.1f))
                         .clickable { scope.launch { page.animateScrollToPage(1) } }.padding(16.dp),
                         verticalAlignment = Alignment.CenterVertically,horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -189,27 +200,7 @@ fun conditions(code: Int) = when(code) {
                         Icon(icons.ExpandMore, "Show weather")
                     }
                 }
-            } else Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(city?.label ?: "Local weather",Modifier.weight(1f),fontSize = 21.sp, fontWeight = FontWeight.Bold,
-                        maxLines = 2,overflow = TextOverflow.Ellipsis)
-                    if(city != null) IconButton({ h.sheet = Sheet.WEATHER }) { Icon(icons.EditLocation,"Change city") }
-                    IconButton({ scope.launch { page.animateScrollToPage(0) } }) { Icon(icons.ExpandLess,"Show calendar") }
-                }
-                if (city == null) {
-                    Text("Choose a city for local temperature, wind and today’s high and low.", color = sky)
-                    FilledTonalButton({ h.sheet = Sheet.WEATHER }) { Text("Choose city") }
-                } else {
-                    if (data != null) {
-                        Text("${data.degrees}°C", fontSize = 44.sp, fontWeight = FontWeight.Medium)
-                        Text("${conditions(data.code)}  ·  Wind ${data.wind} km/h")
-                        Text("High ${data.high}°  ·  Low ${data.low}°  ·  ${data.time} local",color = sky)
-                    } else if (!failed) CircularProgressIndicator(color = mint)
-                    if (failed) TextButton({ retry++ }) { Text("Update failed · Retry",color = peach) }
-                }
-                Text("Weather by Open-Meteo",Modifier.clickable { ctx.open("https://open-meteo.com/") },color = sky, fontSize = 13.sp)
-            }
+            } else WeatherDetails(weather) { scope.launch { page.animateScrollToPage(0) } }
         }
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             repeat(2) { i ->

@@ -11,7 +11,30 @@ import android.os.Build
 import android.service.notification.NotificationListenerService
 import java.util.Locale
 
-class PlaybackAccess : NotificationListenerService()
+class PlaybackAccess : NotificationListenerService() {
+    override fun onListenerConnected() { current = this }
+    override fun onListenerDisconnected() { if (current === this) current = null }
+    override fun onDestroy() {
+        if (current === this) current = null
+        super.onDestroy()
+    }
+    companion object {
+        @Volatile private var current: PlaybackAccess? = null
+        // Only opted-in profiles request counts. No message extras or content intents.
+        fun counts(): Map<String, Int> {
+            val listener = current ?: return emptyMap()
+            return runCatching {
+                listener.activeNotifications.orEmpty().asSequence()
+                    .filter { it.user == android.os.Process.myUserHandle() && it.packageName != listener.packageName }
+                    .filter { it.isClearable && !it.isOngoing && it.notification.flags and Notification.FLAG_GROUP_SUMMARY == 0 }
+                    .filter { it.notification.visibility != Notification.VISIBILITY_SECRET &&
+                        it.notification.category !in setOf(Notification.CATEGORY_TRANSPORT, Notification.CATEGORY_SERVICE) }
+                    .sortedByDescending { it.postTime }
+                    .groupingBy { it.packageName }.eachCount()
+            }.getOrDefault(emptyMap())
+        }
+    }
+}
 
 class Music(private val context: Context) {
     private val audio = context.getSystemService(AudioManager::class.java)
@@ -50,7 +73,8 @@ data class Countdown(val duration: Long = 300000, val end: Long = 0, val left: L
         else copy(end = now + (remaining(now).takeIf { it > 0 } ?: duration))
     fun display(now: Long): String {
         val sec = (remaining(now) + 999) / 1000
-        return String.format(Locale.ROOT, "%02d:%02d", sec / 60, sec % 60)
+        return if (sec >= 3600) String.format(Locale.ROOT, "%02d:%02d:%02d", sec/3600, sec/60%60, sec%60)
+        else String.format(Locale.ROOT, "%02d:%02d", sec / 60, sec % 60)
     }
 }
 

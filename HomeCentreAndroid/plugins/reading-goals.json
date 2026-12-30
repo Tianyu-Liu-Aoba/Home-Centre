@@ -1,0 +1,12 @@
+{
+  "api": 1,
+  "id": "family.my_tile",
+  "name": "Reading goals",
+  "author": "Family",
+  "version": 1,
+  "description": "Count books and plan the next read.",
+  "blocks": [
+    {"type":"counter", "key":"books", "label":"Books read", "max":12},
+    {"type":"check", "key":"next", "label":"Pick the next book"}
+  ]
+}

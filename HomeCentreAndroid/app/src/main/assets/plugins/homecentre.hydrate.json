@@ -1,0 +1,16 @@
+{
+  "api": 1,
+  "author": "Home Centre",
+  "version": 1,
+  "id": "homecentre.hydrate",
+  "name": "Water tracker",
+  "description": "Count glasses throughout the day and reset your total each morning.",
+  "blocks": [
+    {
+      "type": "counter",
+      "key": "water",
+      "label": "Glasses of water",
+      "max": 8
+    }
+  ]
+}

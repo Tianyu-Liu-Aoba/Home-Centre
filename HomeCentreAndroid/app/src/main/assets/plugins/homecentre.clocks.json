@@ -1,0 +1,25 @@
+{
+  "api": 1,
+  "author": "Home Centre",
+  "version": 1,
+  "id": "homecentre.clocks",
+  "name": "Family clocks",
+  "description": "Check the local time in London, Shanghai and San Francisco before calling.",
+  "blocks": [
+    {
+      "type": "clock",
+      "label": "London",
+      "zone": "Europe/London"
+    },
+    {
+      "type": "clock",
+      "label": "Shanghai",
+      "zone": "Asia/Shanghai"
+    },
+    {
+      "type": "clock",
+      "label": "San Francisco",
+      "zone": "America/Los_Angeles"
+    }
+  ]
+}

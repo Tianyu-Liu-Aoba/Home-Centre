@@ -20,6 +20,17 @@ interface AgentPort {
     fun ask(prompt: String): String
 }
 
+// All presets use the provider's OpenAI-compatible Chat Completions route.
+internal enum class AgentPreset(val label: String, val endpoint: String, val defaultModel: String) {
+    OPENAI("OpenAI", "https://api.openai.com/v1/chat/completions", "gpt-5-mini"),
+    CLAUDE("Claude (Anthropic)", "https://api.anthropic.com/v1/chat/completions", "claude-haiku-4-5-20251001"),
+    GEMINI("Gemini (Google)", "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions", "gemini-flash-latest"),
+    DEEPSEEK("DeepSeek", "https://api.deepseek.com/chat/completions", "deepseek-flash"),
+    MISTRAL("Mistral", "https://api.mistral.ai/v1/chat/completions", "mistral-small-latest"),
+    GROQ("Groq", "https://api.groq.com/openai/v1/chat/completions", "openai/gpt-oss-20b"),
+    CUSTOM("Custom", "", "")
+}
+
 fun validEndpoint(url: String) = runCatching {
     val uri = URI(url)
     uri.scheme == "https" && uri.host != null && uri.userInfo == null && uri.query == null && uri.fragment == null
@@ -49,6 +60,7 @@ private fun Account.request(path: String, data: JSONObject? = null): String {
 }
 class ServiceError(message: String) : Exception(message)
 fun Throwable.summary() = when (this) {
+    is RecipeVerification -> "The site requires verification. Open Import recipe to verify or paste the text."
     is ServiceError -> message.orEmpty()
     is javax.net.ssl.SSLException -> "Secure connection failed. Check the certificate."
     is java.io.IOException -> "Couldn't reach the service. Check Wi-Fi and the address."
@@ -74,11 +86,35 @@ class HomeAssistant(private val account: Account) : HomePort {
     }
 }
 
+internal data class ChatTurn(val question: String, val answer: String)
+
+internal fun chatMessages(prompt: String, history: List<ChatTurn>, instructions: String? = null): JSONArray {
+    val messages = JSONArray()
+    fun add(role: String, text: String) {
+        messages.put(JSONObject().put("role", role).put("content", text))
+    }
+    if (instructions != null) add("system", instructions)
+    var remaining = 24000
+    val recent = history.takeLast(8).asReversed().takeWhile {
+        remaining -= it.question.length + it.answer.length
+        remaining >= 0
+    }
+    for (turn in recent.asReversed()) {
+        add("user", turn.question)
+        add("assistant", turn.answer)
+    }
+    add("user", prompt)
+    return messages
+}
+
 class ChatAgent(private val account: Account) : AgentPort {
-    override fun ask(prompt: String): String {
-        val messages = JSONArray().put(JSONObject().put("role", "user").put("content", prompt))
+    override fun ask(prompt: String) = chat(prompt, emptyList())
+
+    internal fun chat(prompt: String, history: List<ChatTurn>, instructions: String? = null): String {
+        val messages = chatMessages(prompt, history, instructions)
         val response = account.request("", JSONObject().put("model", account.model).put("messages", messages))
-        return JSONObject(response).getJSONArray("choices").getJSONObject(0)
-            .getJSONObject("message").getString("content")
+        val content = JSONObject(response).getJSONArray("choices").getJSONObject(0)
+            .getJSONObject("message").opt("content") as? String
+        return content?.trim()?.takeIf { it.isNotEmpty() } ?: throw ServiceError("The agent returned no text. Try again.")
     }
 }

@@ -37,31 +37,34 @@ val round = RoundedCornerShape(32.dp)
 @Composable fun Dashboard() {
     val h = hub
     val ctx = activity
-    val dark = isSystemInDarkTheme()
-    val palette = if (h.dynamic && Build.VERSION.SDK_INT >= 31) {
-        if (dark) dynamicDarkColorScheme(ctx) else dynamicLightColorScheme(ctx)
-    } else if (dark) darkColorScheme(
-        background = Color(0xff17151e), surface = Color(0xff17151e),
-        primary = Color(0xffcdbaff), primaryContainer = Color(0xff503987),
-        secondaryContainer = Color(0xff473754), tertiaryContainer = Color(0xff633e31)
-    ) else lightColorScheme(
-        primary = Color(0xff5c3eaa), onPrimary = Color.White,
-        background = Color(0xfff6f3fb), surface = Color(0xfff6f3fb),
-        onSurface = Color(0xff231e31), surfaceContainerLow = Color.White,
-        primaryContainer = Color(0xffe6dbff), onPrimaryContainer = Color(0xff382368),
-        secondaryContainer = Color(0xffcfede4), onSecondaryContainer = Color(0xff133c34),
-        tertiaryContainer = Color(0xffffdfcb), onTertiaryContainer = Color(0xff542c1c)
-    )
+    val dark = !h.followSystem || isSystemInDarkTheme()
+    val palette = remember(dark, h.dynamic, androidx.compose.ui.platform.LocalConfiguration.current) {
+        if (h.dynamic && Build.VERSION.SDK_INT >= 31) {
+            if (dark) dynamicDarkColorScheme(ctx) else dynamicLightColorScheme(ctx)
+        } else if (dark) darkColorScheme(
+            background = Color(0xff17151e), surface = Color(0xff17151e),
+            primary = Color(0xffcdbaff), primaryContainer = Color(0xff503987),
+            secondaryContainer = Color(0xff473754), tertiaryContainer = Color(0xff633e31)
+        ) else lightColorScheme(
+            primary = Color(0xff5c3eaa), onPrimary = Color.White,
+            background = Color(0xfff6f3fb), surface = Color(0xfff6f3fb),
+            onSurface = Color(0xff231e31), surfaceContainerLow = Color.White,
+            primaryContainer = Color(0xffe6dbff), onPrimaryContainer = Color(0xff382368),
+            secondaryContainer = Color(0xffcfede4), onSecondaryContainer = Color(0xff133c34),
+            tertiaryContainer = Color(0xffffdfcb), onTertiaryContainer = Color(0xff542c1c)
+        )
+    }
     val view = LocalView.current
-    LifecycleResumeEffect(ctx) {
+    LifecycleResumeEffect(Unit) {
         WindowCompat.getInsetsController(ctx.window, view).apply {
             systemBarsBehavior = androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
             hide(androidx.core.view.WindowInsetsCompat.Type.systemBars())
         }
         onPauseOrDispose { }
     }
+    val keepScreenOn = h.awake || h.faceKeepAwake || h.sheet == Sheet.COOK || h.cookingCards > 0
     SideEffect {
-        view.keepScreenOn = h.awake
+        view.keepScreenOn = keepScreenOn
         if (ctx.window.attributes.screenBrightness != h.brightness) {
             ctx.window.attributes = ctx.window.attributes.apply { screenBrightness = h.brightness }
         }
@@ -72,14 +75,37 @@ val round = RoundedCornerShape(32.dp)
             while (true) { h.tick(); delay(1000) }
         }
     }
+    LaunchedEffect(h.agenda, lifecycle) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            h.agenda.refresh()
+            while (true) {
+                delay(3600000)
+                h.agenda.refresh()
+            }
+        }
+    }
     LifecycleResumeEffect(h.member) {
         h.sync()
         onPauseOrDispose { }
     }
     BackHandler(h.tab != Tab.HOME && h.sheet == null) { h.tab = Tab.HOME }
-    MaterialExpressiveTheme(colorScheme = palette, motionScheme = MotionScheme.expressive()) {
+    val seeds = wallpaperSeeds(h.wallpaper)
+    val seed = seeds.getOrNull(h.accent)
+    val accents = remember(seed, h.scheme) { seed?.let { accents(it, h.scheme) } ?: Accents() }
+    val themed = remember(seed, h.scheme, dark, palette) {
+        if (seed == null || (h.dynamic && Build.VERSION.SDK_INT >= 31)) palette
+        else tonal(seed, h.scheme, dark).material()
+    }
+    CompositionLocalProvider(LocalAccents provides accents, LocalSeeds provides seeds) {
+    TypeScope(h.fonts) {
+    CentreTheme(themed, h.fonts.typography, dark) {
         key(h.member.id) { HomeSurface() }
+        // Camera ownership survives the profile-specific dashboard being replaced.
+        AutomaticFaceSwitch()
         Sheets()
+        RecognitionPrompt(h.recognition)
+    }
+    }
     }
 }
 
@@ -93,21 +119,19 @@ val round = RoundedCornerShape(32.dp)
 
 @Composable fun Title(label: String, icon: ImageVector, end: @Composable RowScope.() -> Unit = {}) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        Icon(icon, null)
-        Text(label, Modifier.weight(1f), fontWeight = FontWeight.SemiBold, fontSize = 19.sp,
+        Emblem(icon)
+        Text(label, Modifier.weight(1f), fontFamily = headingFamily, fontWeight = FontWeight.SemiBold.adjusted(), fontSize = 19.sp,
             maxLines = 1, overflow = TextOverflow.Ellipsis)
         end()
     }
 }
 
 @Composable fun Shortcut(icon: ImageVector, name: String, click: () -> Unit, detail: String? = null) {
-    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).clickable(onClick = click).heightIn(min = 48.dp)
-        .padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Box(Modifier.size(40.dp).background(colors.primaryContainer, CircleShape), contentAlignment = Alignment.Center) {
-            Icon(icon, null, tint = colors.onPrimaryContainer, modifier = Modifier.size(21.dp))
-        }
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(colors.surfaceContainerHigh)
+        .clickable(onClick = click).heightIn(min = 54.dp).padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Emblem(icon,36.dp)
         Column(Modifier.weight(1f)) {
-            Text(name, fontWeight = FontWeight.Medium)
+            Text(name, fontWeight = FontWeight.Medium.adjusted())
             if (detail != null) Text(detail, style = MaterialTheme.typography.bodySmall)
         }
         Icon(icons.ChevronRight, null)

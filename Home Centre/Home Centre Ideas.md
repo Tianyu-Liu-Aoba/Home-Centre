@@ -2,6 +2,8 @@
 
 *Project brief · 10 December 2026*
 
+**Latest update** · [[Home Centre Progress|Android 0.11, screenshots, scrolling demo and hardware checklist]] · 29 December 2026
+
 Home Centre is a customizable tabletop smart-home console with a near-square touchscreen on a **manual two-link arm**. It should be useful for home controls and everyday tasks such as showing a recipe or running a timer, with music and casting available alongside them. The display should be easy to reposition by hand and steady while being tapped.
 
 ## Decisions and design ideas
@@ -9,15 +11,33 @@ Home Centre is a customizable tabletop smart-home console with a near-square tou
 - **Decided** · Use a manual two-link arm for the first version. No hardware has been bought. The build order is **choose hardware → estimate and measure the moving mass → design the mechanism**.
 - **From the sketches** · Aim for an 8–10 inch high-density capacitive touchscreen. Prefer a square or near-square face, with grips on both sides, a hinged screen mount, and a low, rounded base with a rotating top. The base is intended to house compute, audio, and power distribution.
 - **Expandable software** · The first prototype targets a second-hand Android tablet running a native Kotlin and Material 3 Expressive dashboard. The phone remote runs in a browser. An optional Linux host can run agents, an AirPlay receiver or future hardware services. Keep home controls independent of music playback.
-- **Apple Music** · Explore the Android app in [Waydroid](https://waydro.id/) on the Pi. Test current app installation, sign-in, playback, returning to the dashboard while music continues, and recovery after a reboot. Then test separate household accounts, lossless output through the selected audio path, and Dolby Atmos. Pi compatibility and output quality are still unverified. A stock Android device or phone playback can serve as a fallback. [Apple lossless guidance](https://support.apple.com/en-us/118295) · [Apple Atmos guidance](https://support.apple.com/en-gb/109354)
-- **Phone and network** · Wi-Fi for the local control panel and media. A passive NFC tag or QR code opens the panel, where a phone can control the room or send a recipe or link to the screen. Consider Bluetooth for guest audio and Tailscale Serve for optional private access from away. Try [Shairport Sync](https://github.com/mikebrady/shairport-sync) for AirPlay audio and metadata, and [UxPlay](https://github.com/FDH2/UxPlay) for screen mirroring. Explore [FCast](https://fcast.org/) for open casting. Google Cast compatibility depends on the sender and receiver.
+- **Apple Music** · Start with the official app on the Android tablet. Check sign-in, background playback, recovery after reboot, separate Android users, lossless output and Dolby Atmos on the chosen hardware. [Waydroid](https://waydro.id/) on a Pi remains an unverified Linux experiment. [Apple lossless guidance](https://support.apple.com/en-us/118295) · [Apple Atmos guidance](https://support.apple.com/en-gb/109354)
+- **Phone and network** · The tablet hosts a temporary phone remote on trusted Wi-Fi, opened by QR code or NFC. It supports playback, incoming text for review and one selected light. The app also includes AirPlay and experimental Cast receivers. Bluetooth guest audio, private remote access via Tailscale and these Linux receiver options remain ideas for later. Try [Shairport Sync](https://github.com/mikebrady/shairport-sync) for AirPlay audio and metadata, and [UxPlay](https://github.com/FDH2/UxPlay) for screen mirroring. Explore [FCast](https://fcast.org/) for open casting. Google Cast compatibility depends on the sender and receiver.
 - **Future ideas** · Motorized swivel or preset poses, a built-in or USB camera for following a person, and optional household recognition. The sketches also explore hydraulic or gas assistance for holding positions and a rotary electrical connection for the base. Decide these after the manual arm proves useful.
 
 ## Android prototype
 
 The [Android project](../HomeCentreAndroid/README.md) supports Android 9 and up. Start on stock firmware. Try the on-device timer, recipes, shared links, playback controls, volume and brightness before connecting services. Settings includes optional Home Assistant and agent connections over HTTPS. The temporary phone remote uses a QR code or a blank writable NFC tag on supported tablets. Use it on trusted Wi-Fi only.
 
-Home Centre profiles keep separate notes, preferences and service connections. Any person at the tablet can switch them. Use separate Android users for private app sessions where the manufacturer supports them. Signing in to Apple Music and checking lossless and Atmos output are still device tests. The app opens a separate FCast receiver. AirPlay reception remains a companion-host option.
+Home Centre profiles keep separate notes, preferences and service connections. Any person at the tablet can switch them. Use separate Android users for private app sessions where the manufacturer supports them. See [[Home Centre Progress#Connections and privacy|Connections and privacy]] for shared features and receiver limitations.
+
+### Widget layout and local profiles
+
+The dashboard starts with four glass cards. Long-press to rearrange, resize, add or pin cards. Choose one clock per profile. Swipe right for Smart devices or left for Apps. Open Control centre for the timer, settings and plugin marketplace, including Household stock. Import an .ics file or subscribe to an HTTPS or webcal calendar for updates while the dashboard is open.
+
+Enable **Music → … → Keep AirPlay and Cast on** for background receiving. The built-in AirPlayer receiver handles screen mirroring with audio. OpenChromecast handles compatible public HTTPS media links. AirScreen remains an external shortcut. Test discovery and pairing on the household network.
+
+**Profiles → Face recognition** supports manual scans and optional automatic switching. Fast mode keeps the front camera on while the dashboard is active. Enrolment and matching run on the tablet. Voice recognition for profiles remains a future idea.
+
+![[Attachments/Home Centre Sketches/05 - Widget layout.jpg|640]]
+
+### Focus wall
+
+The new sketch keeps up to four opaque square tiles in the centre. The surrounding tiles are darker and more translucent. The player gives album art most of the space, with transport controls down the side, progress underneath and the source at the lower right.
+
+The Android prototype has a **Focus wall** switch in Appearance. The Folia-inspired wall uses the widgets and plugins added to the current profile’s dashboard. Drag the wall continuously in any direction and release to bring a widget into focus. Smaller, dimmer previews repeat beyond the edges and share the same widget data. The + button adds a widget to both views. Large summaries put the remaining time, next appointment or current track ahead of the tile name. The playback controls use matching icon sizes. Tap to add a tile, double-tap to focus on it alone, or hold and drag to swap positions. Each profile keeps its own selection and can return to the previous grid.
+
+![[Attachments/Home Centre Sketches/06 - Focus wall.jpg|640]]
 
 ## First hardware shortlist
 
@@ -26,8 +46,8 @@ The **used Xiaomi Pad 6 Pro** and the **used OPPO Pad 2 at about £100** can bot
 | Path | Price and hardware | Fit for Home Centre |
 | --- | --- | --- |
 | **Used Xiaomi Pad 6 Pro** | **Price pending.** Look for 23046RP50C / liuqin, an 11-inch 490 g tablet with Snapdragon 8+ Gen 1. | Native ARM64 Fedora/GNOME port and a documented HyperOS dual-boot option. Prioritize an already-unlocked unit and confirm exact firmware. See the Linux shortlist below. [Xiaomi specifications](https://www.mi.com/xiaomi-pad-6-pro/specs) · [Fedora beta](https://github.com/psych2090707/liuqin-fedora/releases/tag/v0.2.0-beta.1) |
-| **Used OPPO Pad 2** | **About £100**, user-found offer. OPPO lists about 552 g and 258.03 × 189.39 × 6.54 mm. The 11.61-inch 2800 × 2000 display is 7:5 at about 296 ppi. | Run native Apple Music and the browser dashboard on one device. OPPO advertises Dolby Atmos and documents multiple user profiles on the Japanese model. Verify those features on the listing's ColorOS build. Wi-Fi carries data and the moving arm needs a charging lead. [OPPO specifications](https://www.oppo.com/en/accessories/oppo-pad-2/specs/) · [Audio features](https://www.oppo.com/en/accessories/oppo-pad-2/) · [OPPO Pad 2 user guide](https://www.oppojapan.com/guidebook/oppopad2.pdf#page=13) |
-| **Raspberry Pi 5, 4 GB** | **£105.60** board. The listed £11.50 supply and £4.80 active cooler bring the subtotal to **£121.90** before storage, shipping and the separate display. | Compact Linux option with built-in Wi-Fi and straightforward hardware expansion. Use it as the baseline Pi for the browser dashboard and receiver services. Test Waydroid separately. [Board](https://thepihut.com/products/raspberry-pi-5?variant=42531604922563) · [Supply](https://thepihut.com/collections/raspberry-pi/products/raspberry-pi-27w-usb-c-power-supply) · [Cooler](https://thepihut.com/products/active-cooler-for-raspberry-pi-5?src=raspberrypi) |
+| **Used OPPO Pad 2** | **About £100**, user-found offer. OPPO lists about 552 g and 258.03 × 189.39 × 6.54 mm. The 11.61-inch 2800 × 2000 display is 7:5 at about 296 ppi. | Run Apple Music and the native Android dashboard on one device. OPPO advertises Dolby Atmos and documents multiple user profiles on the Japanese model. Verify those features on the listing's ColorOS build. Wi-Fi carries data and the moving arm needs a charging lead. [OPPO specifications](https://www.oppo.com/en/accessories/oppo-pad-2/specs/) · [Audio features](https://www.oppo.com/en/accessories/oppo-pad-2/) · [OPPO Pad 2 user guide](https://www.oppojapan.com/guidebook/oppopad2.pdf#page=13) |
+| **Raspberry Pi 5, 4 GB** | **£105.60** board. The listed £11.50 supply and £4.80 active cooler bring the subtotal to **£121.90** before storage, shipping and the separate display. | Compact Linux option with built-in Wi-Fi and straightforward hardware expansion. The earlier browser dashboard proposal, receiver services and Waydroid would need separate evaluation. [Board](https://thepihut.com/products/raspberry-pi-5?variant=42531604922563) · [Supply](https://thepihut.com/collections/raspberry-pi/products/raspberry-pi-27w-usb-c-power-supply) · [Cooler](https://thepihut.com/products/active-cooler-for-raspberry-pi-5?src=raspberrypi) |
 | **Used Dell Wyse 5070** | **About £73** in one UK listing for the J4105, 8 GB RAM, 32 GB SSD and power adapter. Budget for a DisplayPort-to-HDMI adapter and check whether Wi-Fi is fitted. | Lower-cost x86 Linux host that can also sit elsewhere on the network while the OPPO is on the arm. Prefer a larger SSD for a combined Linux desktop and Waydroid install. If driving the Waveshare directly, check that the adapter passes the display's native mode. [Example listing](https://www.ebay.co.uk/itm/206686578831) · [Dell specifications](https://www.delltechnologies.com/asset/en-ai/products/thin-clients/technical-support/Wyse_5070_executive_summary_and_data_sheet.pdf#page=5) |
 
 UK listing prices checked on 10 December 2026. The tablet price is the user's lead and the listing has not been inspected.

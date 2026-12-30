@@ -11,6 +11,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.*
@@ -30,50 +31,80 @@ import java.util.UUID
 @Composable fun Sheets() {
     val h = hub
     val sheet = h.sheet ?: return
+    if (sheet == Sheet.COOK) {
+        h.selection?.recipe?.let { CookingView(it,close = { h.sheet = null }) }
+        return
+    }
     Dialog({ h.sheet = null }) {
-        Surface(shape = round, color = colors.surface, modifier = Modifier.fillMaxWidth()) {
+        Surface(shape = round, color = colors.surfaceContainer.copy(.92f), contentColor = colors.onSurface,
+            border = BorderStroke(1.dp, colors.primary.copy(.20f)), modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(22.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                val (title, icon) = when (sheet) {
-                    Sheet.STYLE -> "Appearance" to icons.Palette
-                    Sheet.AIRPLAY -> "AirPlay" to icons.Airplay
-                    Sheet.CAST -> "Google Cast" to icons.Cast
-                    Sheet.WEATHER -> "Local weather" to icons.WbSunny
-                    Sheet.MUSIC -> "Playback" to icons.MusicNote
-                    Sheet.TIMER -> "Kitchen timer" to icons.Timer
-                    Sheet.HOME -> "Home Assistant" to icons.Hub
-                    Sheet.AGENT -> "Agent settings" to icons.AutoAwesome
-                    Sheet.PEOPLE -> "Profiles" to icons.People
-                    Sheet.PAIR -> "Phone remote" to icons.QrCode2
-                    Sheet.READ -> "Saved item" to icons.Bookmark
-                    Sheet.CLIP -> "Save item" to icons.Edit
-                }
+                val (title,icon) = sheet.heading()
                 Title(title, icon) { IconButton({ h.sheet = null }) { Icon(icons.Close, "Close") } }
-                key(sheet) {
-                    when (sheet) {
-                        Sheet.STYLE -> Appearance()
-                        Sheet.WEATHER -> CityPicker()
-                        Sheet.AIRPLAY, Sheet.CAST -> ReceiverSetup(sheet)
-                        Sheet.MUSIC -> Playback()
-                        Sheet.TIMER -> TimerSettings()
-                        Sheet.HOME -> Connection(Provider.HOME)
-                        Sheet.AGENT -> Connection(Provider.AGENT)
-                        Sheet.PEOPLE -> People()
-                        Sheet.PAIR -> Remote()
-                        Sheet.READ -> ReadClip()
-                        Sheet.CLIP -> EditClip()
-                    }
-                }
+                key(sheet) { SheetContent(sheet) }
             }
         }
     }
 }
 
+internal fun Sheet.heading() = when (this) {
+    Sheet.FIND -> "Find recipes" to icons.Search
+    Sheet.RECIPE, Sheet.COOK -> "Import recipe" to icons.RestaurantMenu
+    Sheet.FONTS -> "Typography" to icons.TextFields
+    Sheet.LYRICS -> "Lyrics" to icons.Lyrics
+    Sheet.CALENDARS -> "Calendars" to icons.CalendarMonth
+    Sheet.EVENT -> "Event" to icons.Event
+    Sheet.STYLE -> "Appearance" to icons.Palette
+    Sheet.AIRPLAY -> "AirPlay" to icons.Airplay
+    Sheet.CAST -> "Google Cast" to icons.Cast
+    Sheet.WEATHER -> "Local weather" to icons.WbSunny
+    Sheet.MUSIC -> "Playback" to icons.MusicNote
+    Sheet.TIMER -> "Kitchen timer" to icons.Timer
+    Sheet.HOME -> "Home Assistant" to icons.Hub
+    Sheet.AGENT -> "Agent settings" to icons.AutoAwesome
+    Sheet.PEOPLE -> "Profiles" to icons.People
+    Sheet.PAIR -> "Phone remote" to icons.QrCode2
+    Sheet.READ -> "Saved item" to icons.Bookmark
+    Sheet.CLIP -> "Save item" to icons.Edit
+}
+
+@Composable internal fun SheetContent(sheet: Sheet) {
+    when (sheet) {
+        Sheet.FIND -> RecipeFinder()
+        Sheet.RECIPE -> RecipeImport()
+        Sheet.COOK -> Unit
+        Sheet.FONTS -> TypeSettings()
+        Sheet.LYRICS -> LyricsPage()
+        Sheet.CALENDARS -> CalendarSettings()
+        Sheet.EVENT -> EventDetails()
+        Sheet.STYLE -> Appearance()
+        Sheet.WEATHER -> CityPicker()
+        Sheet.AIRPLAY, Sheet.CAST -> ReceiverSetup(sheet)
+        Sheet.MUSIC -> Playback()
+        Sheet.TIMER -> TimerSettings()
+        Sheet.HOME -> Connection(Provider.HOME)
+        Sheet.AGENT -> Connection(Provider.AGENT)
+        Sheet.PEOPLE -> People()
+        Sheet.PAIR -> Remote()
+        Sheet.READ -> ReadClip()
+        Sheet.CLIP -> EditClip()
+    }
+}
+
 @Composable fun People() {
     val h = hub
+    var faces by remember { mutableStateOf(false) }
+    if (faces) {
+        FacePanel { faces = false }
+        return
+    }
     var name by remember { mutableStateOf("") }
     var deleting by remember { mutableStateOf(false) }
     val members = h.profiles.members()
-    Text("Each profile has its own saved items, colours and connections. Everyone using this tablet can switch profiles. Playback and the timer are shared.")
+    Text("Each profile has its own saved items and colours. Share connections in Agent or Home Assistant settings. Everyone can switch profiles. Playback and the timer are shared.")
+    Shortcut(icons.Face, "Face recognition", { faces = true },
+        if (members.any(h.storage::hasFace)) "Switch by face or manage your scan"
+        else "Set up the front camera for offline switching")
     members.forEach { m ->
         Row(Modifier.fillMaxWidth().clip(round).clickable { h.switchTo(m.id) },
             verticalAlignment = Alignment.CenterVertically) {
@@ -89,8 +120,12 @@ import java.util.UUID
     }, enabled = name.isNotBlank() && members.none { it.name.equals(name.trim(), true) }) { Text("Create & switch") }
     if (members.size > 1) {
         if (deleting) {
-            Text("Delete this profile, including saved content and connections?")
-            TextButton({ h.profiles.remove(h.member.id); h.switchTo(h.profiles.active().id) }) {
+            Text("Delete this profile, including saved content and connections? Other profiles will lose access to connections it shares.")
+            TextButton({
+                h.recognition.forget(h.member.id)
+                h.profiles.remove(h.member.id)
+                h.switchTo(h.profiles.active().id)
+            }) {
                 Text("Confirm deletion", color = colors.error)
             }
         } else TextButton({ deleting = true }) { Text("Remove ${h.member.name}", color = colors.error) }
@@ -99,34 +134,133 @@ import java.util.UUID
 
 @Composable fun Connection(provider: Provider) {
     val h = hub
+    val nav = cardActions
     val home = provider == Provider.HOME
-    var endpoint by remember { mutableStateOf("") }
-    var token by remember { mutableStateOf("") }
-    var model by remember { mutableStateOf("") }
-    val linked = h.storage.connected(h.member, provider)
-    Text(if (linked) "Connected for ${h.member.name}. Enter new details to replace this connection."
-        else "Set up for ${h.member.name}. Anyone who switches to this profile can use this connection.")
-    Text(if (home) "Use your HTTPS server address and a long-lived access token for a dedicated home user."
-        else "Use a full HTTPS chat completions endpoint, including the path, and your model name.")
-    OutlinedTextField(endpoint, { endpoint = it.trim() }, Modifier.fillMaxWidth(), singleLine = true,
-        label = { Text(if (home) "Server URL" else "Chat endpoint") },
-        placeholder = { Text(if (home) "https://home.example.org" else "https://host/v1/chat/completions") })
-    if (endpoint.isNotEmpty() && !validEndpoint(endpoint)) Text("Enter an HTTPS address without a query or embedded login.", color = colors.error)
-    if (!home) OutlinedTextField(model, { model = it }, Modifier.fillMaxWidth(), label = { Text("Model") }, singleLine = true)
-    OutlinedTextField(token, { token = it.trim() }, Modifier.fillMaxWidth(), singleLine = true,
-        label = { Text(if (home) "Access token" else "API key (optional)") }, visualTransformation = PasswordVisualTransformation())
-    fun applyAccount(account: Account?) {
-        runCatching { h.accounts.bind(h.member, provider, account) }.onFailure {
+    val member = h.member
+    val store = h.storage
+    val revision = if (home) h.homeRevision else h.agentRevision
+    fun change(action: () -> Unit) {
+        runCatching(action).onFailure {
             h.tell("Couldn't save the connection on this device.")
             return
         }
-        if (home) { h.clearHome(); h.sync(); h.tab = Tab.DEVICES }
-        else { h.clearAgent(); h.tab = Tab.AGENT }
-        h.sheet = null
+        if (home) {
+            h.homeRevision++
+            h.stopPairing()
+            h.clearHome()
+            h.sync()
+            if (!nav.inline) { h.tab = Tab.HOME; h.showDevices = true }
+        } else {
+            h.agentRevision++
+            h.clearAgent()
+            if (!nav.inline) h.tab = Tab.AGENT
+        }
+        nav.back()
     }
+    key(member.id, provider, revision) {
+        val personal = store.hasPersonal(member, provider)
+        val owner = store.sharedOwner(member, provider)
+        val sharing = remember(h.sharingRevision) { store.sharing(member, provider) }
+        val sources = h.profiles.members().filter { it.id != member.id && store.sharing(it, provider) }
+        if (owner != null) {
+            Text("Using ${owner.name}’s connection", style = MaterialTheme.typography.titleLarge)
+            Text("Changes made by ${owner.name} apply here too. Manage the key from that profile.")
+            OutlinedButton({ change { store.useShared(member, provider, null) } }) {
+                Text(if (personal) "Return to my connection" else "Stop using shared connection")
+            }
+        }
+        if (!sharing && sources.any { it != owner }) {
+            Text("Shared connections", style = MaterialTheme.typography.titleMedium)
+            Text(if (home) "Use another profile’s server and device permissions."
+                else "Use another profile’s provider, key and model. Requests count towards their usage.")
+            if (personal) Text("Your own connection stays saved.")
+            sources.filter { it != owner }.forEach { source ->
+                FilledTonalButton({ change { store.useShared(member, provider, source) } }) {
+                    Text("Use ${source.name}’s connection")
+                }
+            }
+            HorizontalDivider()
+        }
+        if (owner == null) {
+            Text(if (personal) "Connected for ${member.name}. Enter new details to replace this connection."
+                else "Set up for ${member.name}. Anyone who switches to this profile can use this connection.")
+            var shareNew by remember { mutableStateOf(false) }
+            val explanation = if (home) "Other profiles can use this server and its device permissions."
+                else "Other profiles can use this key and model. Usage is billed to the same account."
+            if (personal) {
+                Text(if (sharing) "Updates apply to everyone using this connection. Stopping sharing unlinks them." else explanation)
+                OutlinedButton({
+                    store.setSharing(member, provider, !sharing)
+                    h.sharingRevision++
+                }) { Text(if (sharing) "Stop sharing" else "Share with other profiles") }
+            }
+            ConnectionForm(provider, personal, beforeSave = {
+                if (!personal) {
+                    Toggle("Share with other profiles", shareNew) { shareNew = it }
+                    if (shareNew) Text(explanation)
+                }
+            }) { account ->
+                change {
+                    h.accounts.bind(member, provider, account)
+                    if (shareNew && account != null) store.setSharing(member, provider, true)
+                }
+            }
+        }
+    }
+}
+
+@Composable private fun AgentPicker(selected: AgentPreset, select: (AgentPreset) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        OutlinedButton({ open = true }, Modifier.fillMaxWidth()) {
+            Text("Provider", Modifier.weight(1f))
+            Text(selected.label)
+            Icon(icons.ArrowDropDown, null)
+        }
+        DropdownMenu(open, { open = false }) {
+            AgentPreset.entries.forEach { preset ->
+                DropdownMenuItem({ Text(preset.label) }, { open = false; select(preset) },
+                    trailingIcon = { if (selected == preset) Icon(icons.Check, null) })
+            }
+        }
+    }
+}
+
+@Composable internal fun ConnectionForm(provider: Provider, linked: Boolean,
+    beforeSave: @Composable () -> Unit = {}, applyAccount: (Account?) -> Unit) {
+    val home = provider == Provider.HOME
+    var preset by remember(provider) { mutableStateOf(AgentPreset.CUSTOM) }
+    if (home) {
+        Text("Use your HTTPS server address and a long-lived access token for a dedicated home user.")
+    } else {
+        AgentPicker(preset) { preset = it }
+    }
+    // Never carry a key over to another provider.
+    var token by remember(provider, preset) { mutableStateOf("") }
+    var model by remember(provider, preset) { mutableStateOf(preset.defaultModel) }
+    var endpoint by remember(provider, preset) { mutableStateOf(preset.endpoint) }
+    val customAgent = !home && preset == AgentPreset.CUSTOM
+    if (home || customAgent) {
+        if (customAgent) Text("Choose a provider above or enter a full HTTPS chat completions URL.")
+        OutlinedTextField(endpoint, { endpoint = it.trim() }, Modifier.fillMaxWidth(), singleLine = true,
+            label = { Text(if (home) "Server URL" else "Chat endpoint") },
+            placeholder = { Text(if (home) "https://home.example.org" else "https://host/v1/chat/completions") })
+        if (endpoint.isNotEmpty() && !validEndpoint(endpoint)) Text("Enter an HTTPS address without a query or embedded login.", color = colors.error)
+    } else {
+        Text(endpoint, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+    }
+    if (!home) OutlinedTextField(model, { model = it }, Modifier.fillMaxWidth(), label = { Text("Model") }, singleLine = true)
+    val keyLabel = when {
+        home -> "Access token"
+        customAgent -> "API key (optional)"
+        else -> "API key"
+    }
+    OutlinedTextField(token, { token = it.trim() }, Modifier.fillMaxWidth(), singleLine = true,
+        label = { Text(keyLabel) }, visualTransformation = PasswordVisualTransformation())
+    val canSave = validEndpoint(endpoint) && (home || model.isNotBlank()) && (customAgent || token.isNotBlank())
+    beforeSave()
     Row {
-        Button({ applyAccount(Account(endpoint, token, model.trim())) },
-            enabled = validEndpoint(endpoint) && if (home) token.isNotBlank() else model.isNotBlank()) {
+        Button({ applyAccount(Account(endpoint, token, model.trim())) }, enabled = canSave) {
             Text("Save")
         }
         if (linked) TextButton({ applyAccount(null) }) { Text("Disconnect") }
@@ -139,24 +273,7 @@ import java.util.UUID
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
     val now = h.now
     val t = h.timer
-    var input by remember { mutableStateOf("") }
-    Text(t.display(now), fontSize = 54.sp, fontWeight = FontWeight.Bold)
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        listOf(1, 5, 10, 15, 30).forEach { minutes ->
-            FilterChip(t.duration == minutes*60000L, { h.schedule(Countdown(minutes*60000L)) }, { Text("${minutes}m") })
-        }
-    }
-    OutlinedTextField(input, { input = it.filter(Char::isDigit).take(3) }, label = { Text("Custom minutes") }, singleLine = true)
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Button({
-            val new = input.toLongOrNull()?.takeIf { it > 0 }?.let { Countdown(it*60000L) } ?: t
-            h.schedule(new.toggle(System.currentTimeMillis()))
-            input = ""
-        }, enabled = input.isEmpty() || (input.toIntOrNull() ?: 0) > 0) {
-            Text(when { input.isNotEmpty() -> "Start new"; t.running(now) -> "Pause"; else -> "Start" })
-        }
-        TextButton({ h.schedule(Countdown(t.duration)); input = "" }) { Text("Reset") }
-    }
+    TimerWheels(t, now)
     if (!h.clock.notifications) {
         Text("Enable notifications for an alert when time is up.")
         TextButton({
@@ -172,20 +289,31 @@ import java.util.UUID
 }
 
 @Composable fun Playback() {
+    val nav = cardActions
     val ctx = activity
     val h = hub
+    val cast = Casting.session(false)?.player
+    val air = Casting.session(true)?.air
+    if (cast != null && cast.nowPlaying.collectAsState().value?.state in listOf("BUFFERING", "PLAYING", "PAUSED")) {
+        Shortcut(icons.Stop, "Stop Cast playback", { cast.stop() })
+    } else if (air != null && air.audioActive.collectAsState().value && !air.remote.available.collectAsState().value) {
+        Text("Remote controls are unavailable. Use the AirPlay sender to control playback.")
+    }
     val player = remember(h.now) { h.music.current() }
     if (player != null) {
         Text(player.song ?: "Now playing")
         Transport()
     }
+    BackgroundOption()
+    LyricsOption()
     Shortcut(icons.MusicNote, "Apple Music", ctx::apple, "Manage sign-in, lossless and Atmos in Apple Music")
     Text("Android notification access lets Home Centre control active media sessions. Home Centre does not store notifications.")
     Shortcut(icons.GraphicEq, "Playback access", {
         ctx.launch(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
     }, if (h.music.allowed) "Enabled" else "Off")
-    Shortcut(icons.Airplay, "Receive AirPlay", { h.sheet = Sheet.AIRPLAY })
-    Shortcut(icons.Cast, "Receive Google Cast", { h.sheet = Sheet.CAST })
+    Shortcut(icons.Airplay, "Receive AirPlay", { nav.open(Sheet.AIRPLAY) })
+    Shortcut(icons.Cast, "Receive Google Cast", { nav.open(Sheet.CAST) })
+    DlnaShortcut()
     Shortcut(icons.Cast, "FCast receiver", {
         val pkg = ctx.packageManager
         val intent = pkg.getLaunchIntentForPackage("com.futo.fcast.receiver.playstore")
@@ -222,36 +350,43 @@ import java.util.UUID
 
 @Composable fun EditClip() {
     val h = hub
-    val original = h.selection
-    var title by remember { mutableStateOf(original?.title.orEmpty()) }
-    var body by remember { mutableStateOf(original?.body.orEmpty()) }
+    val nav = cardActions
+    val original = nav.selection
+    var title by rememberSaveable { mutableStateOf(original?.title.orEmpty()) }
+    var body by rememberSaveable { mutableStateOf(original?.body.orEmpty()) }
     OutlinedTextField(title, { title = it.take(100) }, Modifier.fillMaxWidth(), label = { Text("Title") }, singleLine = true)
     OutlinedTextField(body, { body = it.take(16000) }, Modifier.fillMaxWidth(), minLines = 4, maxLines = 9,
         label = { Text("Recipe, note or link") })
     Button({
-        val item = (original ?: Clip("", "")).copy(title = title.trim().ifBlank { body.trim().lineSequence().first().take(60) }, body = body.trim())
-        h.save(listOf(item) + h.clips.filterNot { it.id == item.id })
+        val item = (original ?: Clip("", "")).copy(title = title.trim().ifBlank { body.trim().lineSequence().first().take(60) },
+            body = body.trim(),recipe = original?.takeIf { it.body == body.trim() }?.recipe)
+        nav.save(listOf(item) + h.clips.filterNot { it.id == item.id })
     }, enabled = body.isNotBlank()) { Text("Save to ${h.member.name}") }
 }
 
 @Composable fun ReadClip() {
     val h = hub
     val ctx = activity
-    val clip = h.selection ?: return
+    val nav = cardActions
+    val clip = nav.selection ?: return
     var confirm by remember { mutableStateOf(false) }
     Text(clip.title, fontSize = 24.sp, fontWeight = FontWeight.SemiBold)
+    if (clip.recipe != null) Button({ nav.open(Sheet.COOK,clip) }) { Text("Start cooking") }
+    FilledTonalButton({ nav.open(Sheet.RECIPE,clip) }) {
+        Text(if (clip.recipe == null) "Turn into recipe" else "Reimport recipe")
+    }
     androidx.compose.foundation.text.selection.SelectionContainer { Text(clip.body, fontSize = 19.sp, lineHeight = 28.sp) }
     Regex("https?://[^\\s]+").find(clip.body)?.let { link ->
         Button({ ctx.open(link.value) }) { Text("Open link in browser") }
     }
     FlowRow {
-        TextButton({ h.sheet = Sheet.CLIP }) { Text("Edit") }
+        TextButton({ nav.open(Sheet.CLIP,clip) }) { Text("Edit") }
         TextButton({
             ctx.launch(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
                 type = "text/plain"
                 putExtra(Intent.EXTRA_TEXT, clip.body)
             }, "Share item"))
         }) { Text("Share") }
-        TextButton({ if (confirm) h.save(h.clips - clip) else confirm = true }) { Text(if (confirm) "Confirm delete" else "Delete", color = colors.error) }
+        TextButton({ if (confirm) nav.save(h.clips.filterNot { it.id == clip.id }) else confirm = true }) { Text(if (confirm) "Confirm delete" else "Delete", color = colors.error) }
     }
 }

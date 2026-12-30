@@ -1,0 +1,98 @@
+package io.github.seancheung.airplayer.discovery
+
+import android.content.Context
+import android.net.nsd.NsdManager
+import android.net.nsd.NsdServiceInfo
+import android.net.wifi.WifiManager
+import android.util.Log
+
+// Home Centre adaptation, December 2026. Report discovery results to the receiver screen.
+class NsdServiceManager(private val ctx: Context, private val result: (String?) -> Unit) {
+
+    private val nsdManager = ctx.getSystemService(Context.NSD_SERVICE) as NsdManager
+    private var multicastLock: WifiManager.MulticastLock? = null
+    private var raopRegistration: NsdManager.RegistrationListener? = null
+    private val airplayRegistrations = mutableListOf<NsdManager.RegistrationListener>()
+
+    fun acquireMulticastLock() {
+        val wifi = ctx.applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
+        multicastLock = wifi.createMulticastLock("airplay_mdns").apply {
+            setReferenceCounted(false)
+            acquire()
+        }
+    }
+
+    fun registerRaop(serviceName: String, port: Int, txtRecords: Map<String, String>) {
+        val info = NsdServiceInfo().apply {
+            this.serviceName = serviceName
+            serviceType = "_raop._tcp"
+            this.port = port
+            txtRecords.forEach { (k, v) -> setAttribute(k, v) }
+        }
+
+        raopRegistration = object : NsdManager.RegistrationListener {
+            override fun onServiceRegistered(info: NsdServiceInfo) {
+                Log.i(TAG, "RAOP registered: ${info.serviceName}")
+            }
+            override fun onRegistrationFailed(info: NsdServiceInfo, code: Int) {
+                Log.e(TAG, "RAOP registration failed: $code")
+            }
+            override fun onServiceUnregistered(info: NsdServiceInfo) {
+                Log.i(TAG, "RAOP unregistered")
+            }
+            override fun onUnregistrationFailed(info: NsdServiceInfo, code: Int) {
+                Log.e(TAG, "RAOP unregister failed: $code")
+            }
+        }
+        nsdManager.registerService(info, NsdManager.PROTOCOL_DNS_SD, raopRegistration)
+    }
+
+    fun registerAirplay(serviceName: String, port: Int, txtRecords: Map<String, String>) {
+        val info = NsdServiceInfo().apply {
+            this.serviceName = serviceName
+            serviceType = "_airplay._tcp"
+            this.port = port
+            txtRecords.forEach { (k, v) -> setAttribute(k, v) }
+        }
+
+        val airplayRegistration = object : NsdManager.RegistrationListener {
+            override fun onServiceRegistered(info: NsdServiceInfo) {
+                Log.i(TAG, "AirPlay registered: ${info.serviceName}")
+                result(info.serviceName)
+            }
+            override fun onRegistrationFailed(info: NsdServiceInfo, code: Int) {
+                Log.e(TAG, "AirPlay registration failed: $code")
+                result(null)
+            }
+            override fun onServiceUnregistered(info: NsdServiceInfo) {
+                Log.i(TAG, "AirPlay unregistered")
+            }
+            override fun onUnregistrationFailed(info: NsdServiceInfo, code: Int) {
+                Log.e(TAG, "AirPlay unregister failed: $code")
+            }
+        }
+        nsdManager.registerService(info, NsdManager.PROTOCOL_DNS_SD, airplayRegistration)
+        airplayRegistrations.add(airplayRegistration)
+    }
+
+    fun unregisterAll() {
+        raopRegistration?.let {
+            try { nsdManager.unregisterService(it) } catch (_: Exception) {}
+            raopRegistration = null
+        }
+        airplayRegistrations.forEach {
+            try { nsdManager.unregisterService(it) } catch (_: Exception) {}
+        }
+        airplayRegistrations.clear()
+    }
+
+    fun release() {
+        unregisterAll()
+        multicastLock?.release()
+        multicastLock = null
+    }
+
+    companion object {
+        private const val TAG = "NsdServiceManager"
+    }
+}

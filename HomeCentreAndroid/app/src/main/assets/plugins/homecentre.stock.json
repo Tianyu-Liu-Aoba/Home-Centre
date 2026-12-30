@@ -1,0 +1,13 @@
+{
+  "api": 1,
+  "id": "homecentre.stock",
+  "version": 1,
+  "name": "Household stock",
+  "author": "Home Centre",
+  "description": "Count kitchen rolls and other supplies. Set a low-stock alert for each item.",
+  "blocks": [
+    {
+      "type": "stock"
+    }
+  ]
+}
