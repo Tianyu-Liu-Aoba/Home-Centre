@@ -9,6 +9,7 @@ import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
@@ -16,6 +17,32 @@ import androidx.compose.ui.semantics.semantics
 // Only provided inside a live wall card. Ordinary buttons keep their immediate
 // click behaviour. Large tappable surfaces share the wall's tap recogniser.
 internal val LocalExpandWidget = compositionLocalOf<(() -> Unit)?> { null }
+
+@Composable internal fun Modifier.wallSpreadToExpand(expand: () -> Unit): Modifier {
+    val open by rememberUpdatedState(expand)
+    return pointerInput(Unit) {
+        awaitEachGesture {
+            awaitFirstDown(requireUnconsumed = false,pass = PointerEventPass.Initial)
+            var startSpan = 0f
+            var multiTouch = false
+            while (true) {
+                val event = awaitPointerEvent(PointerEventPass.Initial)
+                val pressed = event.changes.filter { it.pressed }
+                if (pressed.size >= 2) multiTouch = true
+                if (multiTouch) event.changes.forEach { it.consume() }
+                if (pressed.size == 2) {
+                    val span = (pressed[0].position - pressed[1].position).getDistance()
+                    if (startSpan <= 0f) startSpan = span
+                    if (span > startSpan * 1.24f && span - startSpan > viewConfiguration.touchSlop * 2f) {
+                        open()
+                        break
+                    }
+                } else if (multiTouch) break
+                if (pressed.isEmpty()) break
+            }
+        }
+    }
+}
 
 @Composable internal fun Modifier.widgetSurface(label: String? = null, action: () -> Unit): Modifier {
     val expand = LocalExpandWidget.current ?: return clickable(onClickLabel = label,onClick = action)

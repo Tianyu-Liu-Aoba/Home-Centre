@@ -187,7 +187,7 @@ class CastingService : Service() {
         Casting.set(ctx, it)
         if (it && Build.VERSION.SDK_INT >= 33) request.launch(Manifest.permission.POST_NOTIFICATIONS)
     }
-    Text("Both receivers start after reboot for all profiles. Anyone on the network can start AirPlay without a password or send Cast links. Use trusted Wi-Fi only.", style = MaterialTheme.typography.bodyMedium)
+    Text("Starts after reboot for all profiles, no password. Trusted Wi-Fi only.", style = MaterialTheme.typography.bodyMedium)
     if (enabled) {
         val name = apple?.air?.advertised?.collectAsState()?.value
         val airIssue = apple?.error?.collectAsState()?.value != null || apple?.air?.discoveryFailed?.collectAsState()?.value == true

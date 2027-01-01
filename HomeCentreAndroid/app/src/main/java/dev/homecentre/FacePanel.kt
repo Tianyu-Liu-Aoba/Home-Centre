@@ -94,7 +94,7 @@ internal fun FacePanel(back: () -> Unit) {
         }
         current is FaceResult.Enrol -> {
             Text("Save this face for ${member.name}?", style = MaterialTheme.typography.titleLarge)
-            Text("Only an encrypted face template is saved on this tablet. You can remove it here.")
+            Text("Stores an encrypted template locally. Removable here.")
             Button({
                 runCatching { store.saveFace(member, current.vector) }
                     .onSuccess { h.tell("Face saved for ${member.name}"); back() }
@@ -103,7 +103,7 @@ internal fun FacePanel(back: () -> Unit) {
             TextButton(::cancel) { Text("Cancel") }
         }
         removing -> {
-            Text("Remove the saved face for ${member.name}? You can still choose this profile manually.")
+            Text("Remove ${member.name}’s saved face?")
             Button({
                 store.forgetFace(member)
                 automatic = store.autoFaceSwitch
@@ -115,7 +115,7 @@ internal fun FacePanel(back: () -> Unit) {
         else -> {
             val enrolled = h.profiles.members().filter(store::hasFace)
             Text("Face recognition", style = MaterialTheme.typography.titleLarge)
-            Text("Face matching runs on this tablet. No photos are saved. Anyone can still switch manually.")
+            Text("Matches locally. No photos saved.")
             val front = ctx.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_FRONT)
             if (automatic || (enrolled.isNotEmpty() && front)) {
                 Row(Modifier.fillMaxWidth().toggleable(automatic, enabled = pending == null, role = Role.Switch) { enabled ->
@@ -128,7 +128,7 @@ internal fun FacePanel(back: () -> Unit) {
                     Text("Switch automatically", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
                     Switch(checked = automatic, enabled = pending == null, onCheckedChange = null)
                 }
-                Text("On the dashboard, the front camera can switch to any saved face without asking. A photo could also match.",
+                Text("Switches on the dashboard without asking. Photos may also match.",
                     style = MaterialTheme.typography.bodySmall)
                 if (automatic) {
                     Column(Modifier.selectableGroup()) {

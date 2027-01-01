@@ -16,7 +16,7 @@ import kotlinx.coroutines.*
 import java.util.concurrent.atomic.AtomicReference
 
 enum class Tab(val title: String) { HOME("Home"), DEVICES("Control centre"), SAVED("Saved"), AGENT("Agent"), SETTINGS("Settings"), MARKET("Plugin marketplace"), STOCK("Household stock") }
-enum class Sheet { PEOPLE, TIMER, MUSIC, PAIR, HOME, AGENT, CLIP, READ, STYLE, AIRPLAY, CAST, WEATHER, CALENDARS, EVENT, FONTS, LYRICS, RECIPE, COOK, FIND }
+enum class Sheet { PEOPLE, SHARING, TIMER, MUSIC, PAIR, HOME, AGENT, CLIP, READ, STYLE, AIRPLAY, CAST, WEATHER, CALENDARS, EVENT, FONTS, LYRICS, RECIPE, COOK, FIND }
 
 val LocalHub = staticCompositionLocalOf<Hub> { error("Missing hub") }
 val hub: Hub @Composable get() = LocalHub.current
@@ -28,26 +28,32 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         Casting.restore(this)
-        if (savedInstanceState == null && intent.action == Intent.ACTION_SEND) {
-            state.review(intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString().orEmpty())
-        }
-        if (savedInstanceState == null) handleStock(intent)
+        if (savedInstanceState == null) handleLaunch(intent)
         setContent { CompositionLocalProvider(LocalHub provides state) { Dashboard() } }
     }
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        handleStock(intent)
+        handleLaunch(intent)
+    }
+    private fun handleLaunch(intent: Intent) {
+        when {
+            intent.action == Intent.ACTION_MAIN && intent.hasCategory(Intent.CATEGORY_HOME) -> state.showHome()
+            intent.action == Intent.ACTION_SEND ->
+                state.review(intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString().orEmpty())
+            intent.action == STOCK_ACTION -> handleStock(intent)
+        }
     }
     private fun handleStock(intent: Intent) {
-        if (intent.action != STOCK_ACTION) return
         val uri = intent.data ?: return
         if (uri.scheme != "homecentre" || uri.host != "stock" || uri.pathSegments.size != 2) return
         val (profile, id) = uri.pathSegments
-        if (profile != state.member.id) state.tell("Switch to the profile that received this alert.")
-        else state.plugins.find(id)?.takeIf { it.stock }?.let(state::openStock)
+        val plugin = state.plugins.find(id)?.takeIf { it.stock }
+        val owner = plugin?.let { state.plugins.stock(it).owner.id }
+        if (plugin != null && profile == owner) state.openStock(plugin)
+        else state.tell("Switch to the profile that received this alert.")
     }
     override fun onStop() {
-        state.stopPairing()
+        if (!isChangingConfigurations) state.stopPairing()
         super.onStop()
     }
     override fun onUserInteraction() {
@@ -80,6 +86,8 @@ class Hub(private val app: Application) : AndroidViewModel(app) {
     val profiles: ProfilePort = storage
     val accounts: AccountPort = storage
     var member by mutableStateOf(profiles.active())
+    internal var profileSwitches by mutableIntStateOf(0)
+        private set
     var fonts by mutableStateOf(storage.typeSettings(member))
     var lyrics by mutableStateOf(storage.setting(member,"lyrics"))
     val lyricCache = android.util.LruCache<SongKey, LyricSheet>(10)
@@ -88,6 +96,15 @@ class Hub(private val app: Application) : AndroidViewModel(app) {
     var selection by mutableStateOf<Clip?>(null)
     var showDevices by mutableStateOf(false)
     var tab by mutableStateOf(Tab.HOME)
+    internal var homeRequest by mutableIntStateOf(0)
+        private set
+    internal fun showHome() {
+        showDevices = false
+        pluginDialog = false
+        sheet = null
+        tab = Tab.HOME
+        homeRequest++
+    }
     internal var stockId by mutableStateOf<String?>(null)
     internal fun openStock(plugin: Plugin) {
         stockId = plugin.id
@@ -101,8 +118,9 @@ class Hub(private val app: Application) : AndroidViewModel(app) {
     var followSystem by mutableStateOf(storage.setting(member,"systemTheme"))
     var dynamic by mutableStateOf(storage.setting(member,"dynamic"))
     var brightness by mutableFloatStateOf(-1f)
-    val clock = KitchenTimer(app)
-    var timer by mutableStateOf(clock.read())
+    internal val clock = KitchenTimer(app)
+    internal var timers by mutableStateOf(clock.read())
+    val timer get() = timers.primary(now)?.countdown ?: Countdown(timers.duration)
     var wallpaper by mutableStateOf(storage.value(member, "wallpaper"))
     var accent by mutableIntStateOf(storage.value(member,"accent").toIntOrNull() ?: 3)
     internal var plugins by mutableStateOf(PluginLibrary(storage,member))
@@ -152,11 +170,13 @@ class Hub(private val app: Application) : AndroidViewModel(app) {
 
     fun tell(message: String) = Toast.makeText(app, message, Toast.LENGTH_SHORT).show()
     fun switchTo(id: String, automatic: Boolean = false) {
+        val previous = member.id
         facePauseUntil = android.os.SystemClock.elapsedRealtime() + if (automatic) 2_000 else 3_000
         stopPairing()
         profiles.select(id)
         agenda.cancel()
         member = profiles.active()
+        if (member.id != previous) profileSwitches++
         fonts = storage.typeSettings(member)
         lyrics = storage.setting(member,"lyrics")
         lyricCache.evictAll()
@@ -185,12 +205,16 @@ class Hub(private val app: Application) : AndroidViewModel(app) {
         clearHome()
     }
     fun clearAgent() {
-        chatJob?.cancel()
+        cancelAgentReply()
         conversation = emptyList()
-        asking = false
         prompt = ""
         reply = ""
         chatFailed = false
+    }
+    internal fun cancelAgentReply() {
+        chatJob?.cancel()
+        chatJob = null
+        asking = false
     }
     fun clearHome() {
         homeJob?.cancel()
@@ -203,9 +227,17 @@ class Hub(private val app: Application) : AndroidViewModel(app) {
         volume = music.volume
         if (session.get()?.active == false) stopPairing()
     }
-    fun schedule(value: Countdown) {
+    fun startTimer(duration: Long): String {
+        val board = timers.start(duration, System.currentTimeMillis())
+        updateTimers(board)
+        return board.entries.last().id
+    }
+    fun toggleTimer(id: String) = updateTimers(timers.toggle(id, System.currentTimeMillis()))
+    fun removeTimer(id: String) = updateTimers(timers.remove(id))
+    private fun updateTimers(value: TimerBoard) {
         clock.set(value)
-        timer = value
+        timers = value
+        now = System.currentTimeMillis()
     }
     fun review(text: String) {
         if (text.isBlank()) return

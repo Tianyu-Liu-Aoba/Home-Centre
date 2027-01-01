@@ -1,7 +1,14 @@
 package dev.homecentre
 
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.media.AudioAttributes
+import android.media.AudioManager
+import android.os.SystemClock
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.lifecycle.ViewModelProvider
 import org.junit.Rule
 import org.junit.Test
@@ -72,6 +79,14 @@ class FocusWallTest {
             val control = onNodeWithContentDescription("Pause").fetchSemanticsNode().boundsInRoot
             val card = onNodeWithTag("focused-MEDIA").fetchSemanticsNode().boundsInRoot
             check(control.width <= card.width * .21f && control.height <= card.height * .16f)
+            val cover = onNodeWithContentDescription("Album art")
+            val originalCover = cover.fetchSemanticsNode().boundsInRoot
+            onNodeWithContentDescription("Actions for Media").performClick()
+            onNodeWithText("Extra large").performClick()
+            val largerCover = cover.fetchSemanticsNode().boundsInRoot
+            check(largerCover.width > originalCover.width * 1.15f)
+            check(kotlin.math.abs(largerCover.width - largerCover.height) <= 1f)
+            check(onNodeWithContentDescription("Pause").fetchSemanticsNode().boundsInRoot.size == control.size)
             capture("compact-music")
             onNodeWithContentDescription("Open Media full screen").performClick()
             waitUntil(5000) { onNodeWithText(lines.cues[1].text).isDisplayed() }
@@ -116,6 +131,53 @@ class FocusWallTest {
         }
     }
 
+    @Test fun fullScreenTransitionTracksTheTileAndItsButton(): Unit = with(compose) {
+        val h = ViewModelProvider(activity)[Hub::class.java]
+        val original = h.member.id
+        val member = Member(UUID.randomUUID().toString(),"Tile transition")
+        val tile = onNodeWithTag("focused-MEDIA")
+        val screen = onNodeWithTag("fullscreen-MEDIA")
+        val expand = onNodeWithContentDescription("Open Media full screen")
+        val exit = onNodeWithContentDescription("Exit full screen")
+        fun bounds(node: SemanticsNodeInteraction) = node.fetchSemanticsNode().boundsInRoot
+        try {
+            runOnIdle { h.storage.save(member); h.switchTo(member.id); h.useFocusMode(true) }
+            val tileBounds = bounds(tile)
+            val expandCenter = bounds(expand).center
+            val wallBounds = bounds(onNodeWithTag("wall-grid"))
+            mainClock.autoAdvance = false
+
+            expand.performClick()
+            mainClock.advanceTimeBy(64)
+            val growing = bounds(screen)
+            val movingButton = bounds(exit).center
+            check(growing.width in tileBounds.width..<wallBounds.width)
+            check(growing.height in tileBounds.height..<wallBounds.height)
+            onNodeWithContentDescription("Wall menu").assertDoesNotExist()
+
+            mainClock.advanceTimeBy(400)
+            val fullButton = bounds(exit).center
+            check(bounds(screen) == wallBounds)
+            check((movingButton - expandCenter).getDistance() < (fullButton - expandCenter).getDistance())
+
+            runOnUiThread { activity.onBackPressedDispatcher.onBackPressed() }
+            mainClock.advanceTimeBy(144)
+            val shrinking = bounds(screen)
+            check(shrinking.width in tileBounds.width..<wallBounds.width)
+            check(shrinking.height in tileBounds.height..<wallBounds.height)
+            check((bounds(exit).center - expandCenter).getDistance() < (fullButton - expandCenter).getDistance())
+
+            mainClock.advanceTimeBy(320)
+            screen.assertDoesNotExist()
+            check(bounds(tile) == tileBounds)
+            check(bounds(expand).center == expandCenter)
+            onNodeWithContentDescription("Wall menu").assertIsDisplayed()
+        } finally {
+            mainClock.autoAdvance = true
+            runOnIdle { h.switchTo(original); h.storage.remove(member.id) }
+        }
+    }
+
     @Test fun resizeAndTripleTapPreserveTheWall(): Unit = with(compose) {
         val h = ViewModelProvider(activity)[Hub::class.java]
         val original = h.member.id
@@ -130,24 +192,70 @@ class FocusWallTest {
         }
         try {
             runOnIdle { h.storage.save(member); h.switchTo(member.id); h.useFocusMode(true) }
-            val start = media.fetchSemanticsNode().boundsInRoot.width
-            onNodeWithContentDescription("Resize Media").performClick()
-            onNodeWithText("Large").performClick()
-            check(media.fetchSemanticsNode().boundsInRoot.width > start*1.15f)
+            val originalBounds = media.fetchSemanticsNode().boundsInRoot
+            val start = originalBounds.width
+            val fullScreen = onNodeWithContentDescription("Open Media full screen")
+            val initialControl = fullScreen.fetchSemanticsNode().boundsInRoot.size
+            val trackName = onNode(hasAnyAncestor(hasTestTag("focused-MEDIA")) and hasText("Media"),useUnmergedTree = true)
+            fun titleGlyphHeight(): Float {
+                val layouts = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
+                trackName.performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult) {
+                    check(it(layouts))
+                }
+                return layouts.single().getBoundingBox(0).height
+            }
+            val initialGlyphHeight = titleGlyphHeight()
+            onNodeWithContentDescription("Resize Media").assertDoesNotExist()
+            val wall = onNodeWithTag("wall-grid")
+            val origin = wall.fetchSemanticsNode().boundsInRoot.topLeft
+            wall.performTouchInput {
+                val outside = originalBounds.bottomRight - origin + androidx.compose.ui.geometry.Offset(6f,6f)
+                val travel = start * .11f
+                swipe(outside,outside + androidx.compose.ui.geometry.Offset(travel,travel),durationMillis = 400)
+            }
+            val resizedWidth = media.fetchSemanticsNode().boundsInRoot.width
+            check(resizedWidth > start*1.15f)
+            onNodeWithTag("Resize Media from top left").performTouchInput {
+                val travel = start * .075f
+                swipe(topLeft + androidx.compose.ui.geometry.Offset(6f,6f),
+                    topLeft + androidx.compose.ui.geometry.Offset(6f-travel,6f-travel),durationMillis = 400)
+            }
+            check(media.fetchSemanticsNode().boundsInRoot.width > resizedWidth * 1.06f)
+            check(fullScreen.fetchSemanticsNode().boundsInRoot.size == initialControl)
+            runOnIdle {
+                val saved = FocusLayout.restore(h.storage.value(member,"wall"),h.layout)
+                check(saved.scaleOf(TileId.MEDIA) > 1.15f)
+            }
+            check(titleGlyphHeight() == initialGlyphHeight)
             media.tripleTap()
             open(TileId.MEDIA)
-            onNodeWithContentDescription("AirPlay").assertIsDisplayed()
             capture("full-media")
             exit.performClick()
             onNodeWithContentDescription("Focus Clock").performTouchInput { click() }
             waitUntil(5000) { clock.isDisplayed() }
-            onNodeWithContentDescription("Resize Clock").performClick()
+            onNodeWithContentDescription("Actions for Clock").performClick()
             onNodeWithText("Small").performClick()
             val clockBounds = clock.fetchSemanticsNode().boundsInRoot
             check(media.fetchSemanticsNode().boundsInRoot.width > clockBounds.width*1.35f)
             capture("sizes")
             val saved = h.storage.value(member,"wall")
-            clock.tripleTap()
+            fun zoom(from: Float, to: Float) {
+                clock.performTouchInput {
+                    val start = androidx.compose.ui.geometry.Offset(width * from,0f)
+                    val finish = androidx.compose.ui.geometry.Offset(width * to,0f)
+                    down(0,center - start)
+                    down(1,center + start)
+                    advanceEventTime(45)
+                    updatePointerTo(0,center - finish)
+                    updatePointerTo(1,center + finish)
+                    move()
+                    up(1)
+                    up(0)
+                }
+            }
+            zoom(.29f,.13f)
+            clock.assertIsDisplayed()
+            zoom(.13f,.29f)
             open(TileId.CLOCK)
             runOnIdle { check(!h.analogue) }
             capture("full-clock")
@@ -173,17 +281,219 @@ class FocusWallTest {
         }
     }
 
+    @Test fun removeAndRestoreATileAndOpenAgentChat(): Unit = with(compose) {
+        val h = ViewModelProvider(activity)[Hub::class.java]
+        val original = h.member
+        val member = Member(UUID.randomUUID().toString(),"Tile actions")
+        try {
+            runOnIdle {
+                h.storage.save(member)
+                h.switchTo(member.id)
+                h.saveLayout(h.layout.withTile(TileId.AGENT,true))
+                h.useFocusMode(true)
+            }
+            onNodeWithContentDescription("Actions for Media").performClick()
+            onNodeWithText("Remove Media").performClick()
+            onNodeWithTag("focused-MEDIA").assertDoesNotExist()
+            runOnIdle {
+                val saved = CardLayout.read(h.storage.value(member,"cards"))
+                check(TileId.MEDIA !in saved.order)
+                h.switchTo(original.id)
+                h.switchTo(member.id)
+            }
+            onNodeWithContentDescription("Add tile").performClick()
+            onNodeWithText("Media").performClick()
+            runOnIdle { check(TileId.MEDIA in h.layout.order) }
+
+            onNodeWithContentDescription("Focus Agent").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+            waitUntil(5000) { onNodeWithTag("focused-AGENT").isDisplayed() }
+            onNodeWithText("Open chat").assertIsDisplayed().performClick()
+            onNodeWithTag("fullscreen-AGENT").assertIsDisplayed()
+            onNodeWithTag("agent-chat").assertIsDisplayed()
+            onNodeWithText("Connect agent").assertIsDisplayed()
+            runOnIdle {
+                h.storage.bind(member,Provider.AGENT,Account("https://example.invalid","test"))
+                h.agentRevision++
+            }
+            onNodeWithTag("chat-transcript").assertIsDisplayed()
+            onNodeWithText("Message").performTextInput("Draft question")
+            onNodeWithContentDescription("Send").assertIsEnabled()
+            runOnIdle { check(h.prompt == "Draft question") }
+        } finally {
+            runOnIdle {
+                h.switchTo(original.id)
+                h.storage.remove(member.id)
+            }
+        }
+    }
+
+    @Test fun analogueClockAndStandaloneWeather(): Unit = with(compose) {
+        val h = ViewModelProvider(activity)[Hub::class.java]
+        val original = h.member.id
+        val member = Member(UUID.randomUUID().toString(),"Clock and weather")
+        val clock = onNodeWithTag("focused-CLOCK")
+        try {
+            runOnIdle {
+                h.storage.save(member)
+                h.switchTo(member.id)
+                h.analogue = true
+                h.storage.value(member,"wall",FocusLayout.restore("",h.layout).select(TileId.CLOCK,true).encode())
+                h.useFocusMode(true)
+            }
+            val local = localTime(h.now)
+            val day = local.format(java.time.format.DateTimeFormatter.ofPattern("EEEE"))
+            val date = local.format(java.time.format.DateTimeFormatter.ofPattern("d MMMM yyyy"))
+            val withinClock = hasAnyAncestor(hasTestTag("focused-CLOCK"))
+            onNode(withinClock and hasText(day),useUnmergedTree = true).assertIsDisplayed()
+            onNode(withinClock and hasText(date),useUnmergedTree = true).assertIsDisplayed()
+            onNode(withinClock and hasText("Clock"),useUnmergedTree = true).assertDoesNotExist()
+            capture("analogue-clock")
+            clock.performTouchInput { click() }
+            waitUntil(5000) { onNodeWithText("Switch to digital").isDisplayed() }
+            onNodeWithText("Open Clock full screen").performClick()
+            onNodeWithTag("fullscreen-CLOCK").assertIsDisplayed()
+            onNodeWithContentDescription("Exit full screen").performClick()
+
+            onNodeWithContentDescription("Add tile").performClick()
+            onNodeWithText("Weather").performClick()
+            runOnIdle { check(TileId.WEATHER in CardLayout.read(h.storage.value(member,"cards")).order) }
+            onNodeWithContentDescription("Focus Weather").performTouchInput { doubleClick() }
+            waitUntil(5000) { onNodeWithTag("focused-WEATHER").isDisplayed() }
+            capture("weather-tile")
+            onNodeWithText("Choose city").performClick()
+            onNodeWithTag("card-WEATHER").assertIsDisplayed()
+            onNodeWithText("City or postcode").assertIsDisplayed()
+            onNodeWithContentDescription("Actions for Weather").performClick()
+            onNodeWithText("Back in Weather").performClick()
+            onNodeWithContentDescription("Open Weather full screen").performClick()
+            onNodeWithTag("fullscreen-WEATHER").assertIsDisplayed()
+            onNodeWithText("Weather by Open-Meteo").assertIsDisplayed()
+        } finally {
+            runOnIdle { h.switchTo(original); h.storage.remove(member.id) }
+        }
+    }
+
+    @Test fun finishedTimerRingsOnTheAlarmStreamAndCanBeSilenced(): Unit = with(compose) {
+        val h = ViewModelProvider(activity)[Hub::class.java]
+        val original = h.member.id
+        val member = Member(UUID.randomUUID().toString(), "Timer alarm")
+        val saved = h.clock.read()
+        val audio = activity.getSystemService(AudioManager::class.java)
+        try {
+            runOnIdle {
+                h.storage.save(member)
+                h.switchTo(member.id)
+                h.layout = h.layout.withTile(TileId.TIMER, true)
+                h.storage.value(member, "wall", FocusLayout(h.layout.order, listOf(TileId.TIMER)).encode())
+                h.clock.set(TimerBoard())
+                h.timers = h.clock.read()
+                h.useFocusMode(true)
+                h.startTimer(1500L)
+            }
+            val stop = onNodeWithContentDescription("Stop alarm for Timer 1")
+            waitUntil(15000) { stop.isDisplayed() }
+            SystemClock.sleep(5500)
+            stop.assertIsDisplayed()
+            check(audio.activePlaybackConfigurations.any { it.audioAttributes.usage == AudioAttributes.USAGE_ALARM })
+            stop.performClick()
+            onNodeWithContentDescription("Repeat Timer 1").assertIsDisplayed()
+            runOnIdle { check(h.timers.entries.size == 1 && TimerAlarmService.ringing.isEmpty()) }
+        } finally {
+            runOnIdle {
+                h.clock.set(saved)
+                h.timers = saved
+                h.switchTo(original)
+                h.storage.remove(member.id)
+            }
+        }
+    }
+
+    @Test fun homeAppIsDiscoverableAndHomeIntentReturnsToDashboard(): Unit = with(compose) {
+        val h = ViewModelProvider(activity)[Hub::class.java]
+        val home = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+        check(activity.packageManager.queryIntentActivities(home, PackageManager.MATCH_DEFAULT_ONLY)
+            .any { it.activityInfo.name == MainActivity::class.java.name })
+        try {
+            runOnIdle { h.tab = Tab.SETTINGS }
+            onNodeWithText("Default home app").performScrollTo().assertIsDisplayed()
+            runOnIdle { activity.startActivity(home.setClass(activity, MainActivity::class.java)) }
+            waitUntil(10000) { onNodeWithText("Default home app").isNotDisplayed() }
+            runOnIdle { check(h.tab == Tab.HOME && h.homeRequest > 0) }
+        } finally {
+            runOnIdle { h.tab = Tab.HOME }
+        }
+    }
+
+    @Test fun timerTileRunsAndManagesSeveralCountdowns(): Unit = with(compose) {
+        val h = ViewModelProvider(activity)[Hub::class.java]
+        val original = h.member.id
+        val member = Member(UUID.randomUUID().toString(), "Multiple timers")
+        val saved = h.clock.read()
+        try {
+            runOnIdle {
+                h.storage.save(member)
+                h.switchTo(member.id)
+                h.layout = h.layout.withTile(TileId.TIMER, true)
+                h.storage.value(member, "wall", FocusLayout(h.layout.order, listOf(TileId.TIMER)).encode())
+                h.clock.set(TimerBoard())
+                h.timers = h.clock.read()
+                h.useFocusMode(true)
+            }
+            val tile = hasAnyAncestor(hasTestTag("focused-TIMER"))
+            val title = onNode(tile and hasText("Timer"), useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+            val handle = onNodeWithTag("Resize Timer from top left").fetchSemanticsNode().boundsInRoot
+            check(title.left - handle.left >= 36 * activity.resources.displayMetrics.density)
+            onNode(tile and hasText("Start")).performScrollTo().performClick()
+            onNode(tile and hasText("Add timer")).performClick()
+            val picker = hasAnyAncestor(hasTestTag("card-TIMER"))
+            onNode(picker and hasText("1m")).performScrollTo().performClick()
+            onNode(picker and hasText("Start")).performScrollTo().performClick()
+            onNodeWithTag("card-TIMER").assertDoesNotExist()
+            onNode(tile and hasContentDescription("Pause Timer 1")).performClick()
+            onNode(tile and hasContentDescription("Resume Timer 1")).assertIsDisplayed()
+            onNode(tile and hasContentDescription("Pause Timer 2")).assertIsDisplayed()
+            runOnIdle {
+                val (first, second) = h.clock.read().entries
+                check(first.countdown.duration == 300000L && first.countdown.end == 0L)
+                check(second.countdown.duration == 60000L && second.countdown.running(h.now))
+                check(h.sheet == null)
+                h.timers = h.timers.copy(entries = listOf(
+                    first.copy(countdown = first.countdown.copy(left = 225000L)),
+                    second.copy(countdown = second.countdown.copy(end = h.now + 45000L))
+                ))
+                h.clock.set(h.timers)
+            }
+            onNode(tile and hasContentDescription("Elapsed time for Timer 1")).assert(
+                SemanticsMatcher.expectValue(SemanticsProperties.ProgressBarRangeInfo, ProgressBarRangeInfo(.25f, 0f..1f))
+            )
+            capture("timer-wall")
+            onNodeWithContentDescription("Open Timer full screen").performClick()
+            val full = hasAnyAncestor(hasTestTag("fullscreen-TIMER"))
+            onNode(full and hasContentDescription("Resume Timer 1")).performClick()
+            onNode(full and hasContentDescription("Remove Timer 1")).performClick()
+            onNode(full and hasContentDescription("Pause Timer 2")).assertIsDisplayed()
+            runOnIdle { check(h.clock.read().entries.single().label == "Timer 2") }
+        } finally {
+            runOnIdle {
+                h.clock.set(saved)
+                h.timers = saved
+                h.switchTo(original)
+                h.storage.remove(member.id)
+            }
+        }
+    }
+
     @Test fun fullScreenWidgetsHaveTheirOwnControls(): Unit = with(compose) {
         val h = ViewModelProvider(activity)[Hub::class.java]
         val original = h.member.id
         val member = Member(UUID.randomUUID().toString(),"Expanded widgets")
-        val timer = h.timer
+        val timers = h.timers
         try {
             runOnIdle {
                 h.storage.save(member)
                 h.switchTo(member.id)
                 h.layout = TileId.entries.fold(h.layout) { grid,id -> if (id.optional) grid.withTile(id,true) else grid }
-                h.timer = Countdown(899000L)
+                h.timers = TimerBoard(899000L)
                 h.useFocusMode(true)
             }
             val checks = listOf(TileId.TIMER to "Set time",TileId.SAVED to "Add item",TileId.AGENT to "Connect agent",
@@ -202,7 +512,7 @@ class FocusWallTest {
                 onNodeWithTag("focused-MEDIA").assertIsDisplayed()
             }
         } finally {
-            runOnIdle { h.timer = timer; h.switchTo(original); h.storage.remove(member.id) }
+            runOnIdle { h.timers = timers; h.switchTo(original); h.storage.remove(member.id) }
         }
     }
 
@@ -272,7 +582,8 @@ class FocusWallTest {
             onNodeWithTag("card-TIMER").assertIsDisplayed()
             runOnIdle { check(h.sheet == null && h.tab == Tab.HOME) }
             capture("cards")
-            onNodeWithContentDescription("Back in Recipes & notes").performClick()
+            onNodeWithContentDescription("Actions for Recipes & notes").performClick()
+            onNodeWithText("Back in Recipes & notes").performClick()
             onNodeWithContentDescription("Cook 番茄汤").performClick()
             onNodeWithTag("recipe-step").assertTextEquals("Step 1 of 2")
             onNodeWithText("Ingredients").performClick()
@@ -405,7 +716,7 @@ class FocusWallTest {
             }
             waitUntil(5000) { FocusLayout.restore(h.storage.value(member,"wall"),h.layout).previews.first() == TileId.MEDIA }
             // Drag the focused tile onto Media, then put the calendar back alone.
-            val calendar = onNodeWithContentDescription("Move Calendar & weather")
+            val calendar = onNodeWithContentDescription("Actions for Calendar & weather")
             val into = dst.fetchSemanticsNode().boundsInRoot.center - calendar.fetchSemanticsNode().boundsInRoot.center
             calendar.performTouchInput {
                 down(center)
@@ -434,13 +745,13 @@ class FocusWallTest {
         val h = ViewModelProvider(activity)[Hub::class.java]
         val original = h.member.id
         val member = Member(UUID.randomUUID().toString(),"Board test")
-        val timer = h.timer
+        val timers = h.timers
         val preview = androidx.test.platform.app.InstrumentationRegistry.getArguments().getString("preview") == "true"
         try {
             runOnIdle {
                 h.storage.save(member)
                 h.switchTo(member.id)
-                h.timer = Countdown(899000L)
+                h.timers = TimerBoard(899000L)
                 h.useFocusMode(true)
             }
             val board = onNodeWithTag("wall-grid")
@@ -457,7 +768,7 @@ class FocusWallTest {
             check(previewBounds.width * previewBounds.height < originalBounds.width * originalBounds.height * .55f)
             check(originalBounds.width < board.fetchSemanticsNode().boundsInRoot.width * .4f)
             runOnIdle {
-                h.timer = Countdown(900000L,end = h.now + 842000L)
+                h.timers = TimerBoard().start(842000L,h.now)
             }
             onNodeWithText("Remaining").assertIsDisplayed()
             capture("wall")
@@ -504,7 +815,7 @@ class FocusWallTest {
                 capture("four")
             }
         } finally {
-            runOnIdle { h.timer = timer; h.switchTo(original); h.storage.remove(member.id) }
+            runOnIdle { h.timers = timers; h.switchTo(original); h.storage.remove(member.id) }
         }
     }
 }

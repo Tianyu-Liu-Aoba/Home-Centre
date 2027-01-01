@@ -174,7 +174,7 @@ internal fun wallpaperBitmap(resolver: android.content.ContentResolver, name: St
     TextButton({ confirm = true }, enabled = !busy) { Text("Set Android home wallpaper") }
     if (confirm) AlertDialog(onDismissRequest = { confirm = false },
         title = { Text("Change the Android home wallpaper?") },
-        text = { Text("This changes the home screen for this Android user. Android chooses its own system colours and themed icons on supported launchers.") },
+        text = { Text("Updates the home screen wallpaper. The OS controls system colours and themed icons.") },
         dismissButton = { TextButton({ confirm = false }) { Text("Cancel") } },
         confirmButton = { Button({
             confirm = false

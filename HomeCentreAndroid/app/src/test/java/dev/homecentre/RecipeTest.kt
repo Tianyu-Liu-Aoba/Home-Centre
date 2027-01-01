@@ -4,6 +4,7 @@ import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
@@ -63,6 +64,85 @@ class RecipeTest {
         assertEquals(expected,structuredRecipe("""<article itemtype="https://schema.org/Recipe">
             <h1>Fruit</h1><div itemprop="recipeIngredient">1 pear</div>
             <div itemprop="recipeInstructions"><p>Peel it.</p><p>Slice it.</p></div></article>"""))
+    }
+
+    @Test fun webActionsAndIngredientGroupsAreExcludedBeforeTheAgentSeesTheRecipe() {
+        val html = """<main><section class="recipe-header__buttons"><h1>Shopping listSharePrint</h1>
+            <button>Share</button></section><h1>Roast vegetables</h1>
+            <div class="recipe-metadata__serving">Serves 4</div>
+            <section><h2>Ingredients</h2><h3>For the vegetables</h3>
+            <ul><li class="recipe-ingredients__list-item">2 carrots <button>Buy now</button></li></ul>
+            <div class="advertisement"><ul><li>Promoted product</li></ul></div></section>
+            <section><h2>Method</h2><ol><li class="recipe-method__list-item">
+            Roast the carrots for 15 minutes.</li></ol></section><section><h2>Related recipes</h2>
+            <p>Make a pie.</p></section></main>"""
+        val agent = object: AgentPort {
+            override fun ask(prompt: String): String {
+                listOf("Shopping listSharePrint","Buy now","Promoted product","For the vegetables","Make a pie.").forEach {
+                    assertFalse(prompt.contains(it))
+                }
+                return """{"uses":[[0]]}"""
+            }
+        }
+        val expected = Recipe("Roast vegetables",listOf("2 carrots"),listOf("Roast the carrots for 15 minutes."),
+            "Serves 4",listOf(listOf(0)))
+        assertEquals(expected,prepareRecipe("",html,agent))
+        assertEquals(expected.copy(uses = emptyList()),structuredRecipe(
+            html.replace("recipe-ingredients__list-item","").replace("recipe-method__list-item","")))
+    }
+
+    @Test fun unstructuredAgentInputContainsOnlyVisiblePageContent() {
+        val html = """<main><h1>Roast carrots</h1><p>Shopping listSharePrint</p>
+            <div hidden>fake method</div><p style="display: none">invisible ad</p>
+            <div role="button">Open shopping list</div><p>2 carrots</p><p>Roast for 15 minutes.</p></main>"""
+        val agent = object: AgentPort {
+            override fun ask(prompt: String): String {
+                for (noise in listOf("Shopping listSharePrint","fake method","invisible ad","Open shopping list")) {
+                    assertFalse(prompt.contains(noise))
+                }
+                return """{"name":0,"ingredients":[1],"steps":[2],"uses":[[0]]}"""
+            }
+        }
+        assertEquals("Roast carrots",prepareRecipe("",html,agent).name)
+    }
+
+    @Test fun pageMetadataSuppliesTheTitleWhenStructuredNameAndHeadingAreControls() {
+        val html = """<head><meta property="og:site_name" content="BBC Food">
+            <meta property="og:title" content="Roast chicken and gravy - BBC Food">
+            <script type="application/ld+json">{"@type":"Recipe","name":"Shopping listSharePrint",
+            "recipeIngredient":["1 chicken"],"recipeInstructions":["Roast the chicken."]}</script></head>
+            <main><h1>Shopping listSharePrint</h1><span itemprop="name">A recipe author</span></main>"""
+        assertEquals("Roast chicken and gravy",structuredRecipe(html)?.name)
+    }
+
+    @Test fun copiedWebRecipeKeepsItsHeadlineAndRepairsSavedAttributions() {
+        val store = Household(RuntimeEnvironment.getApplication())
+        val member = Member("saved-recipe-title","Test")
+        val recipe = Recipe("From Best Home Cook",listOf("1 chicken"),listOf("Roast the chicken."))
+        val source = """Roast chicken with perfect gravy
+            Prepare
+            less than 30 mins
+            Serves 6
+            A description of the dish.
+            By Suzie Lee
+            From Best Home Cook
+            Shopping listSharePrint
+            Ingredients
+            1 chicken
+            How-to videos
+            Method
+            Roast the chicken.""".trimIndent()
+        val imported = importRecipe(source,null)
+        assertEquals("Roast chicken with perfect gravy",imported.name)
+        assertEquals(recipe.ingredients,imported.ingredients)
+        val clip = Clip(recipe.name,source,recipe = recipe)
+        store.store(member,listOf(clip))
+        val restored = store.clips(member).single()
+        assertEquals(clip.copy(title = imported.name, recipe = recipe.copy(name = imported.name)),restored)
+        store.store(member,listOf(clip.copy(title = "Shopping listSharePrint", recipe = recipe.copy(name = "Shopping listSharePrint"))))
+        assertEquals(imported.name,store.clips(member).single().recipe?.name)
+        store.store(member,listOf(clip.copy(title = "Sunday roast")))
+        assertEquals("Sunday roast",store.clips(member).single().recipe?.name)
     }
 
     @Test fun graphWithSectionsSurvivesASave() {

@@ -33,7 +33,7 @@ internal val visibleRecipeScript = """
     var browser by remember { mutableStateOf<WebView?>(null) }
     var error by remember { mutableStateOf("") }
     fun allowed(address: String) = xiachufangRecipe(address) && URI(address).path.trimEnd('/') == path
-    Text("Complete Xiachufang’s check here. Once the recipe is visible, tap Read recipe. You can also paste the text under 用料 and 做法.")
+    Text("Complete the check, then tap Read recipe — or paste 用料 and 做法.")
     if (WebView.getCurrentWebViewPackage() != null) {
         AndroidView(factory = { ctx ->
             WebView(ctx).apply {

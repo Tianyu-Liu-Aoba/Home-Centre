@@ -84,6 +84,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 
 @Composable internal fun StockPage(book: StockBook) {
     val h = hub
+    val nav = cardActions
     var editing by rememberSaveable(book) { mutableStateOf<String?>(null) }
     var onlyLow by rememberSaveable(book) { mutableStateOf(false) }
     val items = book.items
@@ -117,6 +118,9 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
         }
     }
     StockPermission(book)
+    TextButton({ nav.open(Sheet.SHARING) }) {
+        Text(if (book.owner != h.member) "Shared by ${book.owner.name}" else "Share stock lists")
+    }
     if (items.isNotEmpty()) {
         SegmentRow(listOf("All (${items.size})","Low stock (${low.size})"), if (onlyLow) 1 else 0) { onlyLow = it == 1 }
         if (visible.isEmpty()) Tile { Title("Nothing to restock",icons.CheckCircle) }

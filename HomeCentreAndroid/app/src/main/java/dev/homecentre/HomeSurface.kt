@@ -121,9 +121,9 @@ val frost @Composable get() = LocalAccents.current.frost
                                 MaterialTheme(colorScheme = palette ?: colors) {
                                     val idle = pages.currentPage == 1 && !pages.isScrollInProgress && !editor.editing
                                     if (idle && !h.focusMode) FaceDashboardSlot()
-                                    Widgets(editor) { wallIdle ->
+                                    Widgets(editor) { wallIdle,motion ->
                                         if (idle && wallIdle) FaceDashboardSlot()
-                                        if (wall) WallControls { target -> scope.launch { pages.animateScrollToPage(target) } }
+                                        if (wall) WallControls(motion) { target -> scope.launch { pages.animateScrollToPage(target) } }
                                     }
                                 }
                             }
@@ -199,7 +199,8 @@ val frost @Composable get() = LocalAccents.current.frost
     }
 }
 
-@Composable internal fun Widgets(editor: CardEditor, wallControls: @Composable BoxScope.(Boolean) -> Unit) {
+@Composable internal fun Widgets(editor: CardEditor,
+    wallControls: @Composable BoxScope.(Boolean,TileFullScreenMotion?) -> Unit) {
     val h = hub
     val notices = remember(h.member.id, h.adaptive, h.layout, h.focusMode, h.showNotices, h.now / 5000) {
         if ((h.focusMode || h.adaptive || h.layout.live == LiveCard.NOTICES || TileId.NOTICES in h.layout.order) && h.showNotices && h.music.allowed) PlaybackAccess.counts() else emptyMap()
@@ -233,12 +234,14 @@ val frost @Composable get() = LocalAccents.current.frost
         when (tile) {
             TileId.CLOCK -> ClockFace()
             TileId.AGENDA -> Almanac(weather)
+            TileId.WEATHER -> WeatherTile(weather)
             TileId.MEDIA -> MusicWidget(player,focused = h.focusMode)
-            TileId.TIMER -> TimerCard()
+            TileId.TIMER -> TimerCard(standalone = true)
             TileId.AGENT -> AgentCard()
             TileId.NOTICES -> NoticesCard(notices)
             TileId.DEVICES -> DeviceTile()
             TileId.SAVED -> SavedTile()
+            TileId.RECIPES -> SavedItemsTile(recipesOnly = true)
             TileId.LIVE -> ActivityCards(notices, options, current) { selected = it }
             else -> h.plugins.find(tile.pluginId)?.let { plugin -> key(plugin.id) { PluginTile(plugin) } }
         }
@@ -251,6 +254,10 @@ val frost @Composable get() = LocalAccents.current.frost
 
 @Composable private fun ControlPage(tab: Tab) {
     val h = hub
+    if (tab == Tab.AGENT) {
+        Box(Modifier.fillMaxSize(),contentAlignment = Alignment.Center) { Agent() }
+        return
+    }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(gap)) {
         PageHeading(if (tab == Tab.STOCK) h.plugins.find(h.stockId)?.name ?: tab.title else tab.title,
             when (tab) {
@@ -289,7 +296,7 @@ val frost @Composable get() = LocalAccents.current.frost
                 }) { Title("Smart devices", icons.Home) { Icon(icons.ArrowForward, null) } }
             }
             Tab.SAVED -> Saved()
-            Tab.AGENT -> Agent()
+            Tab.AGENT -> Unit
             Tab.SETTINGS -> Preferences()
             Tab.MARKET -> Marketplace()
             Tab.STOCK -> h.plugins.find(h.stockId)?.takeIf { it.stock }?.let { StockPage(h.plugins.stock(it)) }
@@ -334,10 +341,20 @@ private data class Entry(val info: ResolveInfo, val name: String, val id: Compon
                 if(query.isNotEmpty()) IconButton({ query = ""; focus.clearFocus() }) { Icon(icons.Close, "Clear search", tint = ink) }
             }
             Spacer(Modifier.height(24.dp))
-            val matches = apps.orEmpty().filter { it.name.contains(query.trim(), true) }
-            if (apps == null) CircularProgressIndicator(color = frost)
-            else if (matches.isEmpty()) Text("No apps found")
+            val term = query.trim()
+            val matches = apps.orEmpty().filter { it.name.contains(term, true) }
+            val showBilibili = "Bilibili 哔哩哔哩".contains(term, true)
+            if (apps == null && !showBilibili) CircularProgressIndicator(color = frost)
+            else if (matches.isEmpty() && !showBilibili) Text("No apps found")
             LazyVerticalGrid(GridCells.Adaptive(112.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (showBilibili) item(key = "home-centre-bilibili") {
+                    Column(Modifier.padding(4.dp).clip(round).background(frost.copy(.07f))
+                        .clickable { ctx.openBilibili() }.padding(10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Emblem(icons.LiveTv, 58.dp, mint, ink)
+                        Spacer(Modifier.height(8.dp))
+                        Text("Bilibili", maxLines = 1)
+                    }
+                }
                 items(matches, key = { it.id.flattenToString() }) { entry ->
                     Column(Modifier.padding(4.dp).clip(round).background(frost.copy(.07f)).clickable { ctx.launch(Intent.makeMainActivity(entry.id)) }.padding(10.dp),
                         horizontalAlignment = Alignment.CenterHorizontally) {

@@ -89,12 +89,14 @@ class DashboardTest {
             onNodeWithContentDescription("Album art").assertIsDisplayed()
             onNodeWithTag("media-timeline").assertIsDisplayed()
             onNodeWithContentDescription("Exit full screen").performClick()
-            onNodeWithContentDescription("Playback settings").performClick()
+            onNodeWithContentDescription("Actions for Media").performClick()
+            onNodeWithText("Playback settings").performClick()
             onNodeWithText("Receive AirPlay").assertExists()
             onNodeWithText("Receive Google Cast").assertExists()
             onNodeWithTag("card-MUSIC").assertIsDisplayed()
             runOnIdle { check(h.sheet == null && h.tab == Tab.HOME) }
-            onNodeWithContentDescription("Back in Media").performClick()
+            onNodeWithContentDescription("Actions for Media").performClick()
+            onNodeWithText("Back in Media").performClick()
             onNodeWithTag("card-MUSIC").assertDoesNotExist()
             runOnIdle { h.useFocusMode(false) }
             runOnIdle {
@@ -178,7 +180,7 @@ class DashboardTest {
         runOnIdle {
             h.wallpaper = "ember"
             h.accent = 0
-            h.timer = Countdown(300000L, System.currentTimeMillis() + 42000L)
+            h.timers = TimerBoard().start(42000L,System.currentTimeMillis())
             h.reply = "Example"
         }
         waitUntil(5000) { onNodeWithContentDescription("Agent card").isDisplayed() }

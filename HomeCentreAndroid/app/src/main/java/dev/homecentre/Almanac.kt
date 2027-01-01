@@ -115,7 +115,7 @@ fun conditions(code: Int) = when(code) {
         h.storage.value(h.member,"city",value)
         nav.back()
     }
-    Text("Open-Meteo receives your search and the selected city's coordinates. No GPS access is used.")
+    Text("Uses Open-Meteo with city coordinates. No GPS.")
     OutlinedTextField(text,{ text = it.take(80) },Modifier.fillMaxWidth(),singleLine = true, enabled = !busy,
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions(onSearch = { search() }),
         label = { Text("City or postcode") })

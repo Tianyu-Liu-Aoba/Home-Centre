@@ -104,7 +104,7 @@ internal fun MediaController.position(): Long {
         h.storage.setting(h.member, "lyrics", it)
         if (!it) h.lyricCache.evictAll()
     }
-    Text("Send the track title and artist to LRCLIB when shown in Music. Imported lyrics remain available offline for this profile.",
+    Text("Sends title and artist to LRCLIB. Imported lyrics stay offline.",
         style = MaterialTheme.typography.bodyMedium)
 }
 

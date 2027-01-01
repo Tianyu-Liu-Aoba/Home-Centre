@@ -24,7 +24,7 @@ class WidgetsTest {
         val h = androidx.lifecycle.ViewModelProvider(activity)[Hub::class.java]
         runOnIdle {
             h.adaptive = true
-            h.timer = Countdown(45000L).toggle(System.currentTimeMillis())
+            h.timers = TimerBoard().start(45000L,System.currentTimeMillis())
             h.reply = "Test response"
         }
         waitUntil(5000) { onNodeWithContentDescription("Agent card").isDisplayed() }
@@ -43,7 +43,7 @@ class WidgetsTest {
             runOnIdle {
                 h.layout = CardLayout()
                 h.adaptive = true
-                h.timer = Countdown(45000L).toggle(System.currentTimeMillis())
+                h.timers = TimerBoard().start(45000L,System.currentTimeMillis())
             }
             onNodeWithContentDescription("Edit Clock").performTouchInput { longClick() }
             onNodeWithText("Add tile").performClick()
@@ -93,7 +93,7 @@ class WidgetsTest {
                 check(h.layout.live == LiveCard.SUGGESTIONS)
                 check(CardLayout.read(h.storage.value(h.member,"cards")) == h.layout)
                 h.adaptive = true
-                h.timer = Countdown(45000L).toggle(System.currentTimeMillis())
+                h.timers = TimerBoard().start(45000L,System.currentTimeMillis())
             }
             onNodeWithContentDescription("Recommendations").assertIsDisplayed()
             onNodeWithContentDescription("Open Kitchen timer").assertDoesNotExist()
@@ -151,7 +151,7 @@ class WidgetsTest {
             onNodeWithContentDescription("Close").performClick()
             onNodeWithContentDescription("Control centre").performClick()
             // Only update the test ViewModel. Do not cancel or reschedule a real tablet alarm.
-            runOnIdle { h.timer = Countdown() }
+            runOnIdle { h.timers = TimerBoard() }
             onNodeWithText("Timer").performScrollTo().performClick()
             onNodeWithContentDescription("Seconds").performTouchInput { swipeUp() }
             waitForIdle()

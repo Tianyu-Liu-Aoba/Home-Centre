@@ -134,7 +134,7 @@ internal class RecipeChatState {
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
     if (exchanges.isEmpty()) {
-        Text("Tell your agent what you have, how much time you have or who’s eating. You can ask for changes before saving.")
+        Text("Share ingredients, time or diners. Refine before saving.")
     }
     OutlinedTextField(question, { question = it.take(2000) }, Modifier.fillMaxWidth(),
         label = { Text(if (exchanges.isEmpty()) "What would you like to cook?" else "Ask a follow-up") },

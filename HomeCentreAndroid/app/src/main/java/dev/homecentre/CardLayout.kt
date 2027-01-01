@@ -17,8 +17,10 @@ internal data class TileId private constructor(val name: String, val title: Stri
         val NOTICES = TileId("NOTICES", "Notifications")
         val DEVICES = TileId("DEVICES", "Smart devices")
         val SAVED = TileId("SAVED", "Recipes & notes")
+        val WEATHER = TileId("WEATHER", "Weather")
+        val RECIPES = TileId("RECIPES", "Recipes")
         val core = listOf(CLOCK, AGENDA, MEDIA, LIVE)
-        val entries = core + listOf(TIMER, AGENT, NOTICES, DEVICES, SAVED)
+        val entries = core + listOf(TIMER, AGENT, NOTICES, DEVICES, SAVED, WEATHER, RECIPES)
 
         fun plugin(id: String): TileId {
             require(pluginIdPattern.matches(id))
@@ -30,9 +32,10 @@ internal data class TileId private constructor(val name: String, val title: Stri
     }
 }
 
-// Built-ins retain their original positions in saved layouts. Extra heights follow
-// the plugin IDs in display order, so a plugin can move without losing its size.
-private fun heightKeys(order: List<TileId>) = TileId.entries + order.filter { it.pluginId != null }
+// Keep the original height slots so existing built-ins and plugins retain their sizes.
+private val extraHeightTiles = listOf(TileId.WEATHER,TileId.RECIPES)
+private fun heightKeys(order: List<TileId>) = TileId.entries - extraHeightTiles.toSet() +
+    order.filter { it.pluginId != null } + extraHeightTiles.filter { it in order }
 
 // Zero means follow the adaptive layout. Wide sizes describe shared grid lines.
 // Single-column heights are independent so rotating never destroys a layout.
@@ -45,11 +48,11 @@ internal data class CardLayout(
     val live: LiveCard? = null
 ) {
     fun withTile(tile: TileId, add: Boolean): CardLayout {
-        require(tile.optional)
         if ((tile in order) == add) return this
-        val next = if (add) order + tile else order - tile
+        val next = if (add) order + tile else (order - tile).ifEmpty { listOf(TileId.core.first { it != tile }) }
         val count = (next.size + 1) / 2
-        return copy(order = next, heights = heights - tile, pins = pins - tile, widths = List(count) { widths.getOrElse(it) { 50 } })
+        return copy(order = next, heights = heights - tile, pins = pins - tile,
+            live = live.takeUnless { tile == TileId.LIVE }, widths = List(count) { widths.getOrElse(it) { 50 } })
     }
 
     fun swap(from: TileId, to: TileId) = copy(order = order.map {
@@ -73,7 +76,7 @@ internal data class CardLayout(
             return runCatching {
                 val parts = text.split('|')
                 val order = parts[0].split(',').map(TileId::valueOf)
-                require(order.size == order.distinct().size && order.containsAll(TileId.core))
+                require(order.size == order.distinct().size)
                 fun sizes(index: Int, count: Int, range: IntRange) =
                     parts[index].split(',').map(String::toInt).also { list ->
                         require(list.size == count && list.all { it == 0 || it in range })

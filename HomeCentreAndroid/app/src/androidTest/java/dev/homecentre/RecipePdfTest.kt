@@ -34,7 +34,7 @@ class RecipePdfTest {
                 }
                 file.outputStream().use { document.writeTo(it) }
             } finally { document.close() }
-            val source = runBlocking { extractRecipePdf(file) }
+            val source = runBlocking { extractRecipePdf(context,file) }
             val recipe = importRecipe(source, null, allowLink = false)
             assertEquals(source, "Tomato Soup", recipe.name)
             assertEquals(source, listOf("6 tomatoes"), recipe.ingredients)

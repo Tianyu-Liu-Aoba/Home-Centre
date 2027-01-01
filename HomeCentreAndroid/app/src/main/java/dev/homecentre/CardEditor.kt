@@ -64,6 +64,8 @@ internal class CardEditor {
                         TileId.NOTICES -> icons.Notifications
                         TileId.DEVICES -> icons.Home
                         TileId.SAVED -> icons.MenuBook
+                        TileId.RECIPES -> icons.RestaurantMenu
+                        TileId.WEATHER -> icons.CloudQueue
                         else -> icons.Extension
                     }, null) })
                 }
@@ -128,12 +130,17 @@ private val LiveCard.title get() = when (this) {
                 val columns = if (wide && start+1 < order.size) 2 else 1
                 val narrow = (layout.heights[id]
                     ?: when (id) { TileId.CLOCK -> 260; TileId.AGENDA -> 344; else -> 312 }).dp * scale
-                val rowHeight = if (!wide || row >= 2) narrow else if (row == 0) top else height - top
+                val rowHeight = when {
+                    !wide || row >= 2 -> narrow
+                    fractions.size == 1 -> height
+                    row == 0 -> top
+                    else -> height - top
+                }
                 Row(Modifier.fillMaxWidth().height(rowHeight), horizontalArrangement = Arrangement.spacedBy(gap)) {
                     repeat(columns) { col ->
                         val tile = order[start + col]
                         val fraction = if (!wide) 1f else if (col == 0) fractions[row] else 1f - fractions[row]
-                        EditableCard(Modifier.weight(fraction).fillMaxHeight(), editor, tile, current, frozen,
+                        EditableCard(Modifier.weight(fraction).fillMaxHeight().profileTurn(start + col), editor, tile, current, frozen,
                             previous = order.getOrNull(start + col - if (wide) 2 else 1),
                             left = wide && col == 1, up = wide && row == 1, resize = { delta ->
                                 with(density) {
@@ -267,7 +274,7 @@ private val LiveCard.title get() = when (this) {
                         Icon(icons.PushPin, if (pinned) "Unpin $title" else "Pin $title")
                     }
                 }
-                if (tile.optional) {
+                if (layout.order.size > 1) {
                     FilledIconButton({ editor.draft = layout.withTile(tile, false) },
                         Modifier.align(Alignment.TopCenter).padding(12.dp),
                         colors = IconButtonDefaults.filledIconButtonColors(containerColor = ink, contentColor = frost)) {

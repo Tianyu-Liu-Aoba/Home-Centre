@@ -1,8 +1,12 @@
 package dev.homecentre
 
+import android.app.role.RoleManager
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.os.Build
 import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
@@ -18,6 +22,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
+import androidx.lifecycle.compose.LifecycleResumeEffect
 
 @Composable fun SmartPage(showHeading: Boolean = true) {
     val h = hub
@@ -109,7 +114,7 @@ import androidx.compose.ui.unit.*
     val h = hub
     Tile(color = colors.tertiaryContainer) {
         Title("Recipes & notes", icons.MenuBook)
-        Text("Keep recipes, links and notes for ${h.member.name}. You can also share text from another app.")
+        Text("Recipes, links and notes for ${h.member.name}. Supports Share.")
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button({ nav.open(Sheet.CLIP) }) { Text("Add item") }
             FilledTonalButton({ nav.open(Sheet.FIND) }) { Text("Find recipes") }
@@ -130,45 +135,6 @@ import androidx.compose.ui.unit.*
     }
 }
 
-@Composable fun Agent() {
-    val nav = cardActions
-    val h = hub
-    // SharedPreferences isn't observable by Compose. Refresh after a connection change.
-    val connected = remember(h.member, h.agentRevision) { h.storage.connected(h.member, Provider.AGENT) }
-    Tile {
-        Title("Ask an agent", icons.AutoAwesome) {
-            IconButton({ nav.open(Sheet.AGENT) }) { Icon(icons.Settings,"Agent settings") }
-        }
-        TextButton({ nav.open(Sheet.FIND) }) { Text("Find recipes") }
-        if (!connected) {
-            Text("Choose a provider like OpenAI, Claude, Gemini or DeepSeek, or connect your own server.")
-            Button({ nav.open(Sheet.AGENT) }) { Text("Connect agent") }
-        } else {
-            Text("Your agent receives recent turns in this chat. Clear starts a new conversation.", style = MaterialTheme.typography.bodySmall)
-            OutlinedTextField(h.prompt, { h.prompt = it.take(8000) }, Modifier.fillMaxWidth(),
-                enabled = !h.asking, minLines = 2, maxLines = 6, label = { Text("Question") }, shape = RoundedCornerShape(20.dp),
-                trailingIcon = { VoiceInput("Ask your agent", !h.asking) {
-                    h.prompt = (h.prompt.trimEnd() + " " + it).trim().take(8000)
-                } })
-            Row {
-                Button(h::ask, enabled = h.prompt.isNotBlank() && !h.asking) { Text("Send") }
-                TextButton(h::clearAgent) { Text(if (h.asking) "Cancel" else "Clear") }
-            }
-            if (h.asking) LinearProgressIndicator(Modifier.fillMaxWidth())
-        }
-    }
-    if (h.chatFailed) {
-        Tile { Text(h.reply, color = colors.error) }
-    }
-    h.conversation.asReversed().forEach { turn ->
-        Tile(color = colors.primaryContainer) {
-            Text(turn.question, fontWeight = FontWeight.SemiBold)
-            androidx.compose.foundation.text.selection.SelectionContainer { Text(turn.answer) }
-            FilledTonalButton({ nav.open(Sheet.CLIP,Clip("",turn.answer.take(16000))) }) { Text("Save as note") }
-        }
-    }
-}
-
 @Composable fun Preferences() {
     val h = hub
     val ctx = activity
@@ -177,6 +143,7 @@ import androidx.compose.ui.unit.*
         Shortcut(icons.TextFields, "Typography", { h.sheet = Sheet.FONTS })
         Shortcut(icons.Wallpaper, "Clock and wallpaper", { h.sheet = Sheet.STYLE })
         Shortcut(icons.AccountCircle, h.member.name, { h.sheet = Sheet.PEOPLE }, "Manage profiles")
+        DefaultHomeOption()
         CardSettings()
         Toggle("Follow Android light and dark mode", h.followSystem) {
             h.followSystem = it
@@ -199,10 +166,39 @@ import androidx.compose.ui.unit.*
         Shortcut(icons.AutoAwesome, "Agent", { h.sheet = Sheet.AGENT })
         Shortcut(icons.MusicNote, "Playback & casting", { h.sheet = Sheet.MUSIC })
         Shortcut(icons.PhoneAndroid, "Phone remote", { h.sheet = Sheet.PAIR }, if (h.pairing == null) "Off" else "Sharing on Wi-Fi")
-        Shortcut(icons.Timer, "Timer alerts", { h.sheet = Sheet.TIMER })
+        Shortcut(icons.Timer, "Timer alerts", { h.sheet = Sheet.TIMER }, "Uses Android alarm volume")
         Shortcut(icons.ManageAccounts, "Android users", { ctx.launch(Intent("android.settings.USER_SETTINGS")) },
             "Separate app logins on supported tablets")
     }
+}
+
+@Composable private fun DefaultHomeOption() {
+    val ctx = activity
+    val role = remember(ctx) {
+        if (Build.VERSION.SDK_INT >= 29)
+            ctx.getSystemService(RoleManager::class.java)?.takeIf { it.isRoleAvailable(RoleManager.ROLE_HOME) }
+        else null
+    }
+    fun isDefault(): Boolean {
+        if (Build.VERSION.SDK_INT >= 29 && role != null) return role.isRoleHeld(RoleManager.ROLE_HOME)
+        val home = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+        return ctx.packageManager.resolveActivity(home, PackageManager.MATCH_DEFAULT_ONLY)
+            ?.activityInfo?.packageName == ctx.packageName
+    }
+    var selected by remember(ctx) { mutableStateOf(isDefault()) }
+    val chooser = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        selected = isDefault()
+    }
+    LifecycleResumeEffect(Unit) {
+        selected = isDefault()
+        onPauseOrDispose {}
+    }
+    Shortcut(icons.Home, "Default home app", {
+        if (Build.VERSION.SDK_INT >= 29 && role != null && !selected) {
+            runCatching { chooser.launch(role.createRequestRoleIntent(RoleManager.ROLE_HOME)) }
+                .onFailure { ctx.launch(Intent(Settings.ACTION_HOME_SETTINGS)) }
+        } else ctx.launch(Intent(Settings.ACTION_HOME_SETTINGS))
+    }, if (selected) "Home Centre is your home app" else "Open Home Centre when you press Home")
 }
 @Composable fun Toggle(label: String, value: Boolean, change: (Boolean) -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically) {

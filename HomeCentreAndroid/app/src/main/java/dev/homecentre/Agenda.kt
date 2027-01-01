@@ -196,5 +196,5 @@ private val dayFormat = DateTimeFormatter.ofPattern("EEE d MMM")
         Button({ agenda.add(label,url) },enabled = !agenda.busy && url.isNotBlank()) { Text("Subscribe") }
         OutlinedButton({ picker.launch(arrayOf("*/*")) },enabled = !agenda.busy) { Text("Import .ics") }
     }
-    Text("Subscriptions update hourly while Home Centre is open. File imports are snapshots. Events are read-only.",style = MaterialTheme.typography.bodySmall)
+    Text("Read-only. Subscriptions refresh hourly while open; imports are snapshots.",style = MaterialTheme.typography.bodySmall)
 }

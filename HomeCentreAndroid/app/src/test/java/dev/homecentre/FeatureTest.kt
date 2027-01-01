@@ -16,6 +16,22 @@ class FeatureTest {
         assertEquals(CardLayout(), CardLayout.read(saved.encode().replace("35","90")))
     }
 
+    @Test fun newTilesPreserveExistingTileHeights() {
+        val plugin = TileId.plugin("family.reading-goals")
+        val legacy = "CLOCK,AGENDA,MEDIA,LIVE,$plugin|38,56,50|51|290,0,0,0,0,0,0,0,0,410|$plugin|"
+        val layout = CardLayout.read(legacy)
+        assertEquals(mapOf(TileId.CLOCK to 290, plugin to 410), layout.heights)
+        assertEquals(setOf(plugin), layout.pins)
+        val withWeather = layout.withTile(TileId.WEATHER,true).swap(plugin,TileId.WEATHER)
+        val resized = withWeather.copy(heights = withWeather.heights + (TileId.WEATHER to 330))
+        assertEquals(resized, CardLayout.read(resized.encode()))
+        assertEquals(layout, CardLayout.read(resized.withTile(TileId.WEATHER,false).encode()))
+        val withRecipes = resized.withTile(TileId.RECIPES,true).swap(TileId.WEATHER,TileId.RECIPES)
+        val recipeSize = withRecipes.copy(heights = withRecipes.heights + (TileId.RECIPES to 380))
+        assertEquals(recipeSize, CardLayout.read(recipeSize.encode()))
+        assertEquals(resized.heights, CardLayout.read(recipeSize.withTile(TileId.RECIPES,false).encode()).heights)
+    }
+
     @Test fun wallpaperSourcesAndTonalContrast() {
         val pixels = IntArray(100) { when(it) {
             in 0..69 -> 0xff222222.toInt()

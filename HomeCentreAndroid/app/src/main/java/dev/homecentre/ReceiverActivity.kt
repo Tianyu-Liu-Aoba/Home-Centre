@@ -181,7 +181,7 @@ internal class Session(
                 .safeDrawingPadding().verticalScroll(rememberScrollState()).padding(28.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(18.dp, Alignment.CenterVertically)) {
-                if (art != null) AirPlayCover(art, 208.dp)
+                if (art != null) AirPlayCover(art, Modifier.size(208.dp))
                 else Emblem(if (air != null) icons.Airplay else icons.Cast, 96.dp, tint, ink)
                 Text(if (air != null) "AirPlay" else "OpenChromecast",
                     style = MaterialTheme.typography.titleMedium, color = tint)
@@ -192,10 +192,10 @@ internal class Session(
                     failed != null -> failed
                     name == null -> "Preparing the receiver"
                     audio -> track?.artist ?: if (track == null) "Playing audio · No track details from sender" else "Playing audio"
-                    air != null -> "Choose $name in your music app’s AirPlay menu or use Screen Mirroring in Control Centre."
+                    air != null -> "Select $name in AirPlay or Screen Mirroring."
                     playing?.state in listOf("PLAYING", "PAUSED", "BUFFERING") ->
                         listOfNotNull(playing?.title, playing?.state?.lowercase()).joinToString(" · ")
-                    else -> "Choose $name in a compatible Cast sender to play an HTTPS media link. Screen mirroring is unavailable."
+                    else -> "Select $name in a Cast sender for HTTPS media. No mirroring."
                 }
                 Text(guidance, Modifier.widthIn(max = 500.dp), color = frost,
                     style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center)

@@ -24,15 +24,15 @@ internal data class Supply(
 }
 
 internal class StockBook(
-    private val storage: Household, private val member: Member, val plugin: Plugin
+    private val storage: Household, val owner: Member, val plugin: Plugin
 ) {
     private val key = "stock/${plugin.id}"
-    private val notifier = StockAlerts(storage.context, member, plugin)
+    private val notifier = StockAlerts(storage.context, owner, plugin)
     var items by mutableStateOf(load())
         private set
 
     private fun load(): List<Supply> {
-        val data = runCatching { JSONArray(storage.value(member,key)) }.getOrNull() ?: return emptyList()
+        val data = runCatching { JSONArray(storage.value(owner,key)) }.getOrNull() ?: return emptyList()
         return (0 until data.length()).mapNotNull { i ->
             runCatching {
                 val o = data.getJSONObject(i)
@@ -43,7 +43,7 @@ internal class StockBook(
     }
 
     private fun persist(next: List<Supply>) {
-        storage.value(member,key,JSONArray(next.map { it.json() }).toString())
+        storage.value(owner,key,JSONArray(next.map { it.json() }).toString())
         items = next
     }
 

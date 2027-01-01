@@ -13,7 +13,7 @@ import java.util.concurrent.atomic.AtomicBoolean
     val h = hub
     val adapter = remember { NfcAdapter.getDefaultAdapter(ctx) } ?: return
     var armed by remember { mutableStateOf(false) }
-    Text("On an NFC tablet, write this temporary session to a blank NDEF tag. The link expires with the session.")
+    Text("Write this temporary link to a blank NDEF tag.")
     OutlinedButton({ armed = !armed }) { Text(if (armed) "Cancel tag writing" else "Write blank NFC tag") }
     if (!armed) return
     Text("Hold a blank tag against the tablet.")

@@ -8,6 +8,15 @@ import org.junit.Test
 class FocusLayoutTest {
     private val base = FocusLayout.restore("",CardLayout().withTile(TileId.TIMER,true))
 
+    @Test fun removedCoreTilesStayRemovedAndFocusFallsBackToAnAvailableTile() {
+        val grid = CardLayout().pin(TileId.LIVE,LiveCard.TIMER)
+            .withTile(TileId.MEDIA,false).withTile(TileId.LIVE,false).withTile(TileId.AGENDA,false)
+        assertEquals(listOf(TileId.CLOCK),CardLayout.read(grid.encode()).order)
+        assertEquals(grid,CardLayout.read(grid.encode()))
+        assertEquals(listOf(TileId.CLOCK),FocusLayout.restore("MEDIA,CLOCK|MEDIA",grid).focused)
+        assertTrue(TileId.MEDIA in grid.withTile(TileId.MEDIA,true).order)
+    }
+
     @Test fun sizesFollowTheWidgetAndRestoreFromOldAndNewLayouts() {
         val grid = CardLayout().withTile(TileId.TIMER,true)
         val resized = base.resize(TileId.MEDIA,FocusSize.EXTRA)
@@ -19,6 +28,10 @@ class FocusLayoutTest {
         assertEquals(FocusSize.STANDARD,FocusLayout.restore("CLOCK,MEDIA|CLOCK",grid).sizeOf(TileId.CLOCK))
         assertEquals(base,FocusLayout.restore("|MEDIA|MEDIA=XXL,unknown=SMALL",grid))
         assertEquals(base,base.resize(TileId.MEDIA,FocusSize.EXTRA).resize(TileId.MEDIA,FocusSize.STANDARD))
+        val dragged = base.resize(TileId.MEDIA,1.137f)
+        assertEquals(1.14f,dragged.scaleOf(TileId.MEDIA))
+        assertEquals(dragged,FocusLayout.restore(dragged.encode(),grid))
+        assertEquals(base,dragged.resize(TileId.MEDIA,FocusSize.STANDARD))
     }
 
     @Test fun independentSizesFitAndFillTheStage() {

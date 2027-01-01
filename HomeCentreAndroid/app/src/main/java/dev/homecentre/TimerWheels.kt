@@ -11,7 +11,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.*
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.*
 import kotlinx.coroutines.launch
 
@@ -44,22 +43,8 @@ private fun LazyListState.selection(count: Int): Int {
     }
 }
 
-@Composable fun TimerWheels(timer: Countdown, now: Long) {
-    val h = hub
-    val running = timer.running(now)
-    val paused = timer.end == 0L && timer.left != timer.duration
-    if (running || paused) {
-        Text(timer.display(now), Modifier.fillMaxWidth(), textAlign = TextAlign.Center,
-            fontSize = 52.sp, fontFamily = numberFont)
-        LinearProgressIndicator({ timer.remaining(now).toFloat() / timer.duration.coerceAtLeast(1L) }, Modifier.fillMaxWidth())
-        Row {
-            Button({ h.schedule(timer.toggle(System.currentTimeMillis())) }) { Text(if (running) "Pause" else "Resume") }
-            TextButton({ h.schedule(Countdown(timer.duration)) }) { Text("Reset") }
-        }
-        return
-    }
-    if (timer.end != 0L) Text("Time’s up", color = colors.primary)
-    val initial = timer.duration / 1000
+@Composable internal fun TimerWheels(duration: Long, start: (Long) -> Unit) {
+    val initial = duration / 1000
     val hours = rememberLazyListState(24*5000 + (initial/3600).toInt()%24)
     val minutes = rememberLazyListState(60*5000 + (initial/60).toInt()%60)
     val seconds = rememberLazyListState(60*5000 + initial.toInt()%60)
@@ -87,10 +72,10 @@ private fun LazyListState.selection(count: Int): Int {
         }
     }
     Row {
-        Button({ h.schedule(Countdown(total*1000).toggle(System.currentTimeMillis())) },
+        Button({ start(total * 1000) },
             enabled = total > 0 && !hours.isScrollInProgress && !minutes.isScrollInProgress && !seconds.isScrollInProgress) {
             Text("Start")
         }
-        TextButton({ set(initial); h.schedule(Countdown(timer.duration)) }) { Text("Reset") }
+        TextButton({ set(initial) }) { Text("Reset") }
     }
 }

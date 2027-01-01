@@ -50,7 +50,7 @@ private data class Idea(val title:String, val icon:ImageVector, val open:()->Uni
         })
         if (hour in 11..13 || hour in 17..19) add(saved)
         if (hour in 8..16 && !active) add(Idea("Focus for 25 minutes", icons.SelfImprovement) {
-            h.schedule(Countdown(1500000).toggle(System.currentTimeMillis()))
+            h.startTimer(1500000)
             nav.open(Sheet.TIMER)
         })
         if (period == "tonight") add(Idea("Dim the display",icons.Bedtime) { h.brightness = .1f })

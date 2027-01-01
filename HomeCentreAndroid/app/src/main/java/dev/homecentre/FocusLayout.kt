@@ -14,11 +14,22 @@ internal enum class FocusSize(val label: String, val scale: Float) {
 
 // Wall positions and size preferences are independent of the grid's sizes and pins.
 internal data class FocusLayout(val order: List<TileId>, val focused: List<TileId>,
-    val sizes: Map<TileId,FocusSize> = emptyMap()) {
+    val sizes: Map<TileId,FocusSize> = emptyMap(), val customSizes: Map<TileId,Float> = emptyMap()) {
     val previews get() = order.filterNot { it in focused }
     fun sizeOf(tile: TileId) = sizes[tile] ?: FocusSize.STANDARD
+    fun scaleOf(tile: TileId) = customSizes[tile] ?: sizeOf(tile).scale
     fun resize(tile: TileId, size: FocusSize) = if (tile !in focused) this else
-        copy(sizes = if (size == FocusSize.STANDARD) sizes - tile else sizes + (tile to size))
+        copy(sizes = if (size == FocusSize.STANDARD) sizes - tile else sizes + (tile to size),
+            customSizes = customSizes - tile)
+
+    fun resize(tile: TileId, scale: Float): FocusLayout {
+        if (tile !in focused || !scale.isFinite()) return this
+        val fit = scale.coerceIn(FocusSize.SMALL.scale,FocusSize.EXTRA.scale)
+        val rounded = (fit * 100).roundToInt() / 100f
+        val preset = FocusSize.entries.find { it.scale == rounded }
+        return if (preset != null) resize(tile,preset)
+        else copy(sizes = sizes - tile,customSizes = customSizes + (tile to rounded))
+    }
 
     fun select(tile: TileId, only: Boolean = false): FocusLayout {
         if (tile !in order) return this
@@ -37,8 +48,12 @@ internal data class FocusLayout(val order: List<TileId>, val focused: List<TileI
         return copy(order = order.map(::exchange), focused = focused.map(::exchange))
     }
 
-    fun encode() = order.joinToString(",") + "|" + focused.joinToString(",") +
-        if (sizes.isEmpty()) "" else "|" + sizes.entries.joinToString(",") { "${it.key}=${it.value}" }
+    fun encode(): String {
+        val savedSizes = sizes.mapValues { it.value.name } + customSizes.mapValues { it.value.toString() }
+        val selection = order.joinToString(",") + "|" + focused.joinToString(",")
+        return if (savedSizes.isEmpty()) selection
+        else selection + "|" + savedSizes.entries.joinToString(",") { "${it.key}=${it.value}" }
+    }
 
     companion object {
         fun restore(saved: String, grid: CardLayout): FocusLayout {
@@ -47,13 +62,20 @@ internal data class FocusLayout(val order: List<TileId>, val focused: List<TileI
             fun ids(value: String) = value.split(',').mapNotNull { valid[it] }.distinct()
             val order = (ids(saved.substringBefore('|')) + available).distinct()
             val tail = saved.substringAfter('|',"")
-            val focused = ids(tail.substringBefore('|')).take(4).ifEmpty { listOf(TileId.MEDIA) }
-            val sizes = tail.substringAfter('|',"").split(',').mapNotNull { entry ->
+            val focused = ids(tail.substringBefore('|')).take(4)
+                .ifEmpty { listOf(TileId.MEDIA.takeIf { it in available } ?: order.first()) }
+            val savedSizes = tail.substringAfter('|',"").split(',').mapNotNull { entry ->
                 val tile = valid[entry.substringBefore('=')] ?: return@mapNotNull null
-                val size = FocusSize.entries.find { it.name == entry.substringAfter('=') } ?: return@mapNotNull null
-                tile to size
+                tile to entry.substringAfter('=',"")
             }.toMap()
-            return FocusLayout(order,focused,sizes)
+            val presets = savedSizes.mapNotNull { (tile,value) ->
+                FocusSize.entries.find { it.name == value }?.let { tile to it }
+            }.toMap()
+            val custom = savedSizes.mapNotNull { (tile,value) ->
+                value.toFloatOrNull()?.takeIf { it in FocusSize.SMALL.scale..FocusSize.EXTRA.scale }
+                    ?.let { tile to it }
+            }.toMap()
+            return FocusLayout(order,focused,presets,custom)
         }
     }
 }
@@ -115,7 +137,7 @@ internal class WallGeometry(private val width: Float,private val height: Float,c
     // A row shares a height. Its widgets divide the width according to their
     // preferences. Apply one fit factor to keep every control on screen.
     fun focusArea(layout: FocusLayout): FocusArea {
-        val rows = layout.focused.chunked(columns).map { row -> row.map { layout.sizeOf(it).scale } }
+        val rows = layout.focused.chunked(columns).map { row -> row.map(layout::scaleOf) }
         val across = rows.maxOf { it.sum() }
         val down = rows.sumOf { it.average() }.toFloat()
         val unit = minOf(side,width*.84f/across,height*.84f/down)

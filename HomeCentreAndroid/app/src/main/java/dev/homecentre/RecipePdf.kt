@@ -23,31 +23,31 @@ internal suspend fun readRecipePdf(context: Context, uri: Uri, choose: suspend (
         checkFileSize(size,PDF_LIMIT_MB,"PDF")
         if (size >= 0L) {
             // A regular file is already seekable, even for a large cookbook.
-            extractPages(fd,choose,report)
+            extractPages(context,fd,choose,report)
         } else {
             // Cloud document providers can return a pipe. PdfRenderer needs random access.
             ParcelFileDescriptor.AutoCloseInputStream(fd).use { input ->
                 withRecipeFile(context,input,"PDF",PDF_LIMIT_MB) { file ->
-                    extractRecipePdf(file,choose,report)
+                    extractRecipePdf(context,file,choose,report)
                 }
             }
         }
     }
 }
 
-internal suspend fun extractRecipePdf(file: File, choose: suspend (Int) -> IntRange = {
+internal suspend fun extractRecipePdf(context: Context, file: File, choose: suspend (Int) -> IntRange = {
     throw ServiceError("Select up to $RECIPE_PAGES pages for one recipe.")
 }, report: (String) -> Unit = {}): String {
     checkFileSize(file.length(),PDF_LIMIT_MB,"PDF")
     return ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use {
-        extractPages(it,choose,report)
+        extractPages(context,it,choose,report)
     }
 }
 
 internal fun validPageRange(first: Int, last: Int, total: Int) =
     first in 1..total && last in first..total && last - first < RECIPE_PAGES
 
-private suspend fun extractPages(fd: ParcelFileDescriptor, choose: suspend (Int) -> IntRange,
+private suspend fun extractPages(context: Context, fd: ParcelFileDescriptor, choose: suspend (Int) -> IntRange,
     report: (String) -> Unit): String = PdfRenderer(fd).use { pdf ->
     val total = pdf.pageCount
     if (total == 0) throw ServiceError("This PDF has no pages.")
@@ -55,7 +55,7 @@ private suspend fun extractPages(fd: ParcelFileDescriptor, choose: suspend (Int)
     if (!validPageRange(pages.first,pages.last,total))
         throw ServiceError("Select up to $RECIPE_PAGES consecutive pages from this PDF.")
     val text = StringBuilder()
-    RecipeOcr().use { ocr ->
+    RecipeOcr(context).use { ocr ->
         for (number in pages) {
             currentCoroutineContext().ensureActive()
             report("Reading page $number of $total…")

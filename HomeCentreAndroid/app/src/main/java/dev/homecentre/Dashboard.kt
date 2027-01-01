@@ -6,6 +6,9 @@ import android.content.Intent
 import android.os.Build
 import android.provider.Settings
 import androidx.compose.animation.*
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.*
@@ -34,6 +37,19 @@ val icons = Icons.Rounded
 val colors @Composable get() = MaterialTheme.colorScheme
 val gap = 16.dp
 val round = RoundedCornerShape(32.dp)
+private val LocalProfileTurn = compositionLocalOf<Animatable<Float, *>?> { null }
+
+@Composable internal fun Modifier.profileTurn(index: Int): Modifier {
+    val turn = LocalProfileTurn.current ?: return this
+    val delay = (index % 4) * .055f
+    return graphicsLayer {
+        val progress = ((turn.value - delay) / (1f - delay)).coerceIn(0f,1f)
+        rotationY = (1f - progress) * (if (index % 2 == 0) -78f else 78f)
+        alpha = progress
+        cameraDistance = maxOf(size.width,size.height) * 2f
+    }
+}
+
 @Composable fun Dashboard() {
     val h = hub
     val ctx = activity
@@ -62,7 +78,7 @@ val round = RoundedCornerShape(32.dp)
         }
         onPauseOrDispose { }
     }
-    val keepScreenOn = h.awake || h.faceKeepAwake || h.sheet == Sheet.COOK || h.cookingCards > 0
+    val keepScreenOn = h.awake || h.faceKeepAwake || h.pairing != null || h.sheet == Sheet.COOK || h.cookingCards > 0
     SideEffect {
         view.keepScreenOn = keepScreenOn
         if (ctx.window.attributes.screenBrightness != h.brightness) {
@@ -99,7 +115,14 @@ val round = RoundedCornerShape(32.dp)
     CompositionLocalProvider(LocalAccents provides accents, LocalSeeds provides seeds) {
     TypeScope(h.fonts) {
     CentreTheme(themed, h.fonts.typography, dark) {
-        key(h.member.id) { HomeSurface() }
+        val switching = h.profileSwitches
+        val turn = remember(switching) { Animatable(if (switching == 0) 1f else 0f) }
+        LaunchedEffect(turn) {
+            if (switching != 0) turn.animateTo(1f,tween(420,easing = FastOutSlowInEasing))
+        }
+        CompositionLocalProvider(LocalProfileTurn provides turn) {
+            key(h.member.id, h.homeRequest) { HomeSurface() }
+        }
         // Camera ownership survives the profile-specific dashboard being replaced.
         AutomaticFaceSwitch()
         Sheets()

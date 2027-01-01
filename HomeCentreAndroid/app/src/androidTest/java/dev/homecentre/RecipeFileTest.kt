@@ -67,7 +67,10 @@ class RecipeFileTest {
         }
         val pages = mutableListOf<String>()
         val draft = runBlocking {
-            readRecipeFiles(context,RecipeFile.PDF,listOf(uri),{ assertEquals(16,it); 13..14 },pages::add)
+            val files = listOf(uri)
+            val kind = selectedRecipeKind(context,files)
+            assertEquals(RecipeFile.PDF,kind)
+            readRecipeFiles(context,kind,files,{ assertEquals(16,it); 13..14 },pages::add)
         }
         assertEquals(2,pages.size)
         assertFalse(draft.text.contains("Unrelated"))
@@ -94,7 +97,12 @@ class RecipeFileTest {
             --test-boundary--
         """.trimEnd().replace("\n            ","\n").replace("\n","\r\n")
         val uri = add("application/octet-stream",".mht") { it.write(archive.toByteArray()) }
-        val draft = runBlocking { readRecipeFiles(context,RecipeFile.MHT,listOf(uri),{ error("PDF") },{}) }
+        val draft = runBlocking {
+            val files = listOf(uri)
+            val kind = selectedRecipeKind(context,files)
+            assertEquals(RecipeFile.MHT,kind)
+            readRecipeFiles(context,kind,files,{ error("PDF") },{})
+        }
         val recipe = importRecipe(draft.text,null,allowLink = false)
         assertEquals("Peach & oat crumble",recipe.name)
         assertEquals(listOf("½ cup oats"),recipe.ingredients)
@@ -106,7 +114,12 @@ class RecipeFileTest {
             <main><h1>黄瓜片</h1><h2>用料</h2><ul><li>黄瓜 1根</li></ul>
             <h2>做法</h2><ol><li>黄瓜切片。</li></ol></main></body></html>"""
         val uri = add("text/html",".html") { it.write(html.toByteArray(charset("GB18030"))) }
-        val draft = runBlocking { readRecipeFiles(context,RecipeFile.HTML,listOf(uri),{ error("PDF") },{}) }
+        val draft = runBlocking {
+            val files = listOf(uri)
+            val kind = selectedRecipeKind(context,files)
+            assertEquals(RecipeFile.HTML,kind)
+            readRecipeFiles(context,kind,files,{ error("PDF") },{})
+        }
         val recipe = importRecipe(draft.text,null,false)
         assertEquals("黄瓜片",recipe.name)
         assertEquals(listOf("黄瓜 1根"),recipe.ingredients)
@@ -125,10 +138,22 @@ class RecipeFileTest {
             } finally { image.recycle() }
         }
         val photos = listOf(photo("番茄汤","用料","番茄 2个"), photo("做法","番茄切块。","Add water."))
-        val draft = runBlocking { readRecipeFiles(context,RecipeFile.PHOTOS,photos,{ error("PDF") },{}) }
+        val draft = runBlocking {
+            val kind = selectedRecipeKind(context,photos)
+            assertEquals(RecipeFile.PHOTOS,kind)
+            readRecipeFiles(context,kind,photos,{ error("PDF") },{})
+        }
         assertTrue(draft.text,draft.text.contains("番茄汤"))
         assertTrue(draft.text,draft.text.contains("Add water"))
         assertTrue(draft.text,draft.text.indexOf("用料") in 0 until draft.text.indexOf("做法"))
         assertTrue(importRecipe(draft.text,null,false).ingredients.first().contains("番茄"))
+    }
+
+    @Test fun mixedDocumentsAndUnsupportedFilesAreRejected() = withDocuments { add ->
+        val image = add("image/png",".png") { }
+        val pdf = add("application/pdf",".pdf") { }
+        val text = add("text/plain",".txt") { }
+        assertThrows(ServiceError::class.java) { runBlocking { selectedRecipeKind(context,listOf(image,pdf)) } }
+        assertThrows(ServiceError::class.java) { runBlocking { selectedRecipeKind(context,listOf(text)) } }
     }
 }

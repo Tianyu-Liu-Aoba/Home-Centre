@@ -4,6 +4,8 @@ import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import org.json.JSONArray
 import org.json.JSONObject
 import java.security.KeyStore
@@ -34,6 +36,8 @@ interface AccountPort {
 // Profiles personalise one shared Android login. Use Android users for access isolation.
 class Household(internal val context: Context) : ProfilePort, AccountPort {
     private val prefs = context.getSharedPreferences("household", Context.MODE_PRIVATE)
+    internal var stockSharingRevision by androidx.compose.runtime.mutableIntStateOf(0)
+        private set
     internal var autoFaceSwitch: Boolean
         get() = prefs.getBoolean("autoFaceSwitch", false)
         set(value) { prefs.edit().putBoolean("autoFaceSwitch", value).apply() }
@@ -64,9 +68,11 @@ class Household(internal val context: Context) : ProfilePort, AccountPort {
         val edit = prefs.edit().putString("members", JSONObject(others.associate { it.id to it.name }).toString())
         prefs.all.keys.filter { it.startsWith("$id/") }.forEach { edit.remove(it) }
         Provider.entries.forEach { unlinkFollowers(edit, id, it) }
+        unlinkStock(edit,id)
         if (others.none(::hasFace)) edit.remove("autoFaceSwitch").remove("faceCheckMode")
         if (active().id == id) edit.putString("current", others.first().id)
         edit.apply()
+        stockSharingRevision++
         val manager = context.getSystemService(android.app.NotificationManager::class.java)
         manager.activeNotifications.filter { it.tag?.startsWith("stock/$id/") == true }
             .forEach { manager.cancel(it.tag,it.id) }
@@ -87,8 +93,16 @@ class Household(internal val context: Context) : ProfilePort, AccountPort {
         val items = JSONArray(prefs.getString("${m.id}/clips", "[]"))
         return List(items.length()) {
             val o = items.getJSONObject(it)
-            Clip(o.getString("title"), o.getString("body"), o.getString("id"),
-                o.optJSONObject("recipe")?.let { runCatching { Recipe.read(it) }.getOrNull() })
+            val body = o.getString("body")
+            val title = o.getString("title")
+            val recipe = o.optJSONObject("recipe")?.let { runCatching { Recipe.read(it) }.getOrNull() }
+            val id = o.getString("id")
+            if (recipe != null && (!recipeContentLine(recipe.name) || isRecipeAttribution(recipe.name))) {
+                val customTitle = title.takeIf { it != recipe.name }?.let(::recipeTitle)
+                val recovered = customTitle ?: copiedRecipeTitle(body.lines())
+                if (recovered != null) return@List Clip(recovered, body, id, recipe.copy(name = recovered))
+            }
+            Clip(title, body, id, recipe)
         }
     }
     fun store(m: Member, items: List<Clip>) {
@@ -110,6 +124,48 @@ class Household(internal val context: Context) : ProfilePort, AccountPort {
             .putString("${m.id}/pluginValues", values)
             .putString("${m.id}/cards", cards).apply()
     }
+
+    private fun stockOffer(id: String, plugin: String) = "$id/stockOffer/$plugin"
+    private fun stockSource(id: String, plugin: String) = "$id/stockSource/$plugin"
+
+    internal fun offersStock(member: Member, plugin: String): Boolean =
+        prefs.getBoolean(stockOffer(member.id,plugin),false)
+
+    internal fun stockOwner(member: Member, plugin: String): Member? {
+        val id = prefs.getString(stockSource(member.id,plugin),null) ?: return null
+        return members().find { it.id == id && offersStock(it,plugin) }
+    }
+
+    private fun unlinkStock(edit: android.content.SharedPreferences.Editor, owner: String, plugin: String? = null) {
+        prefs.all.forEach { (key,value) ->
+            if (value == owner && "/stockSource/" in key && (plugin == null || key.endsWith("/$plugin"))) {
+                edit.remove(key)
+            }
+        }
+    }
+
+    internal fun shareStock(member: Member, plugin: String, enabled: Boolean) {
+        if (enabled) require(member in members() && stockOwner(member,plugin) == null)
+        val edit = prefs.edit()
+        if (enabled) edit.putBoolean(stockOffer(member.id,plugin),true)
+        else {
+            edit.remove(stockOffer(member.id,plugin))
+            unlinkStock(edit,member.id,plugin)
+        }
+        edit.apply()
+        stockSharingRevision++
+    }
+
+    internal fun useStock(member: Member, plugin: String, owner: Member?) {
+        if (owner != null) {
+            val household = members()
+            require(member in household && owner != member && owner in household &&
+                offersStock(owner,plugin) && !offersStock(member,plugin))
+        }
+        prefs.edit().putString(stockSource(member.id,plugin),owner?.id).apply()
+        stockSharingRevision++
+    }
+
     // Keep secrets in their original Keystore-backed slots. A borrower stores only
     // an owner ID, leaving any previous personal connection intact.
     private fun ownerKey(id: String, p: Provider) = "$id/owner/$p"

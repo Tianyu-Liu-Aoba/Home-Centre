@@ -52,6 +52,7 @@ private fun mediaTime(ms: Long): String {
     val active = mint
     val background = frost.copy(.16f)
     val big = LocalFullWidget.current
+    val wall = LocalCardActions.current != null && !big
     val height = if (big) 56.dp else 48.dp
     val gap = if (compact) 4.dp else if (big) 8.dp else 6.dp
     WaveProgress(time, seek, compact)
@@ -73,7 +74,7 @@ private fun mediaTime(ms: Long): String {
         verticalAlignment = Alignment.CenterVertically) {
         Side(if (cast) icons.Replay10 else icons.SkipPrevious, if (cast) "Back 10 seconds" else "Previous", previous, true)
         FilledIconButton(onClick = { toggle?.invoke() }, enabled = toggle != null,
-            modifier = Modifier.size(if (big) height*1.52f else if (compact) 56.dp else 64.dp,height),
+            modifier = Modifier.size(if (big) height*1.52f else if (compact || wall) 56.dp else 64.dp,height),
             shape = RoundedCornerShape(roundness),
             colors = IconButtonDefaults.filledIconButtonColors(containerColor = active, contentColor = ink,
                 disabledContainerColor = active.copy(.36f), disabledContentColor = frost.copy(.7f))) {

@@ -18,19 +18,32 @@ import org.jsoup.Jsoup
 import java.net.URI
 import java.net.URLEncoder
 
-@Composable internal fun WallSavedItems() {
+@Composable internal fun SavedItemsTile(recipesOnly: Boolean = false) {
     val nav = cardActions
     val h = hub
-    LazyColumn(Modifier.fillMaxSize().padding(horizontal = 14.dp),contentPadding = PaddingValues(vertical = 6.dp),
+    val recipes = remember(h.clips,recipesOnly) { if (recipesOnly) h.clips.filter { it.recipe != null } else h.clips }
+    val inset = if (nav.inline) 14.dp else 22.dp
+    val showHeading = recipesOnly && !nav.inline && !LocalFullWidget.current
+    LazyColumn(Modifier.fillMaxSize().padding(horizontal = inset),contentPadding = PaddingValues(vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        item {
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Button({ nav.open(Sheet.FIND) },contentPadding = PaddingValues(horizontal = 14.dp)) { Text("Find recipes") }
-                FilledTonalButton({ nav.open(Sheet.RECIPE) },contentPadding = PaddingValues(horizontal = 14.dp)) { Text("Import recipe") }
-                IconButton({ nav.open(Sheet.CLIP) }) { Icon(icons.Add,"Add item") }
+        if (showHeading) item {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Emblem(icons.RestaurantMenu,36.dp,mint,ink)
+                Text("Recipes",fontFamily = headingFamily,style = MaterialTheme.typography.titleLarge,color = frost)
             }
         }
-        items(h.clips,key = { it.id }) { clip ->
+        item {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Button({ nav.open(Sheet.FIND) },contentPadding = PaddingValues(horizontal = 14.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = mint,contentColor = ink)) { Text("Find recipes") }
+                FilledTonalButton({ nav.open(Sheet.RECIPE) },contentPadding = PaddingValues(horizontal = 14.dp),
+                    colors = ButtonDefaults.filledTonalButtonColors(containerColor = mint.copy(.18f),contentColor = frost)) {
+                    Text("Import recipe")
+                }
+                if (!recipesOnly) IconButton({ nav.open(Sheet.CLIP) }) { Icon(icons.Add,"Add item") }
+            }
+        }
+        items(recipes,key = { it.id }) { clip ->
             Row(Modifier.fillMaxWidth().background(mint.copy(.105f),round)
                 .widgetSurface { nav.open(Sheet.READ,clip) }.padding(start = 16.dp,end = 6.dp)
                 .heightIn(min = 52.dp),verticalAlignment = Alignment.CenterVertically) {
@@ -40,10 +53,11 @@ import java.net.URLEncoder
                 }
             }
         }
-        item {
-            if (h.clips.isEmpty()) Text("Find a recipe or import a link, photo, PDF, HTML or MHT file.",color = frost.copy(.78f))
-            TextButton({ nav.open(Sheet.PAIR) }) { Text("Send from phone") }
+        if (recipes.isEmpty()) item {
+            Text(if (recipesOnly) "No recipes saved yet." else "Find a recipe or import a link, photo, PDF, HTML or MHT file.",
+                color = frost.copy(.78f))
         }
+        if (!recipesOnly) item { TextButton({ nav.open(Sheet.PAIR) }) { Text("Send from phone") } }
     }
 }
 

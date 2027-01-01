@@ -5,6 +5,7 @@ import androidx.compose.animation.core.animateOffsetAsState
 import androidx.compose.animation.core.animateSizeAsState
 import androidx.compose.animation.core.VectorConverter
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.snap
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -32,6 +33,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.*
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.*
 import androidx.compose.ui.platform.*
@@ -40,6 +42,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
 import java.time.format.DateTimeFormatter
+
+internal val focusTileCornerRadius = 14.dp
 
 @Composable private fun TilePicker(expanded: Boolean, dismiss: () -> Unit) {
     val h = hub
@@ -56,7 +60,7 @@ import java.time.format.DateTimeFormatter
     }
 }
 
-@Composable internal fun BoxScope.WallControls(go: (Int) -> Unit) {
+@Composable internal fun BoxScope.WallControls(motion: TileFullScreenMotion?, go: (Int) -> Unit) {
     val h = hub
     var menu by remember { mutableStateOf(false) }
     var adding by remember { mutableStateOf(false) }
@@ -66,12 +70,19 @@ import java.time.format.DateTimeFormatter
             Icon(icon,name,Modifier.size(22.dp),tint = frost)
         }
     }
-    Row(Modifier.align(Alignment.TopStart).padding(12.dp), verticalAlignment = Alignment.CenterVertically,
+    fun Modifier.slide(x: Float,y: Float) = graphicsLayer {
+        val progress = motion?.progress ?: 0f
+        alpha = 1f - progress
+        translationX = x.dp.toPx() * progress
+        translationY = y.dp.toPx() * progress
+    }.then(if (motion != null) Modifier.clearAndSetSemantics {} else Modifier)
+    val end = if (LocalLayoutDirection.current == LayoutDirection.Ltr) 1f else -1f
+    Row(Modifier.align(Alignment.TopStart).slide(-18f * end,-24f).padding(12.dp), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Control(icons.GridView,"Return to grid") { h.useFocusMode(false) }
         FaceCameraStatus()
     }
-    Row(Modifier.align(Alignment.TopEnd).padding(12.dp),horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    Row(Modifier.align(Alignment.TopEnd).slide(18f * end,-24f).padding(12.dp),horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         Box {
             Control(icons.Add,"Add tile") { adding = true }
             TilePicker(adding) { adding = false }
@@ -90,12 +101,22 @@ import java.time.format.DateTimeFormatter
             }
         }
     }
-    Box(Modifier.align(Alignment.BottomStart).padding(12.dp)) {
+    Box(Modifier.align(Alignment.BottomStart).slide(-18f * end,24f).padding(12.dp)) {
         Control(Icons.AutoMirrored.Rounded.ArrowBack,"Smart devices") { go(0) }
     }
-    Box(Modifier.align(Alignment.BottomEnd).padding(12.dp)) {
+    Box(Modifier.align(Alignment.BottomEnd).slide(18f * end,24f).padding(12.dp)) {
         Control(Icons.AutoMirrored.Rounded.ArrowForward,"Apps") { go(2) }
     }
+}
+
+@Composable private fun rememberFullScreenSource(id: TileId, preferred: MutableMap<TileId,TileFullScreenSource>?)
+    : TileFullScreenSource {
+    val source = remember(id) { TileFullScreenSource() }
+    DisposableEffect(id,preferred,source) {
+        preferred?.set(id,source)
+        onDispose { if (preferred?.get(id) === source) preferred.remove(id) }
+    }
+    return source
 }
 
 private class WallDrag {
@@ -119,35 +140,35 @@ private class WallDrag {
 }
 
 @Composable private fun Modifier.wallGestures(tile: TileId, layout: FocusLayout,
-    save: (FocusLayout) -> Unit, handle: Boolean, expand: () -> Unit, onSolo: (() -> Unit)? = null): Modifier {
+    save: (FocusLayout) -> Unit, expand: () -> Unit, onSolo: () -> Unit): Modifier {
     val h = hub
     val name = h.tileTitle(tile)
-    fun solo() = onSolo?.invoke() ?: save(layout.select(tile,true))
     fun tap() {
-        if (handle) solo()
-        else if (layout.focused.size == 4) h.tell("Four tiles in focus. Close one or double-tap to focus just this tile.")
+        if (layout.focused.size == 4) h.tell("Four tiles in focus. Unfocus one or double-tap to focus just this tile.")
         else save(layout.select(tile))
     }
     return semantics(mergeDescendants = true) {
-        contentDescription = if (handle) "Move $name" else "Focus $name"
+        contentDescription = "Focus $name"
         onClick { tap(); true }
         customActions = listOf(
-            CustomAccessibilityAction("Focus only $name") { solo(); true },
+            CustomAccessibilityAction("Focus only $name") { onSolo(); true },
             CustomAccessibilityAction("Open $name full screen") { expand(); true })
-    }.wallTaps({ tap() },{ solo() },expand)
+    }.wallTaps({ tap() },onSolo,expand)
 }
 
 @Composable private fun Modifier.wallDrag(tile: TileId, drag: WallDrag, layout: FocusLayout,
-    save: (FocusLayout) -> Unit): Modifier {
+    save: (FocusLayout) -> Unit, resizeTargets: WallResizeTargets): Modifier {
     val haptic = LocalHapticFeedback.current
     var coordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
     return onGloballyPositioned { coordinates = it }.pointerInput(tile,layout) {
         try {
             detectDragGesturesAfterLongPress(
                 onDragStart = {
-                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                    drag.tile = tile
-                    coordinates?.let { node -> drag.move(node.localToRoot(it)) }
+                    if (resizeTargets.grabbed == null) {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        drag.tile = tile
+                        coordinates?.let { node -> drag.move(node.localToRoot(it)) }
+                    }
                 },
                 onDragCancel = drag::clear,
                 onDragEnd = {
@@ -156,8 +177,10 @@ private class WallDrag {
                     if (target != null) save(layout.swap(tile,target))
                 }
             ) { change, _ ->
-                change.consume()
-                coordinates?.let { node -> drag.move(node.localToRoot(change.position)) }
+                if (drag.tile == tile) {
+                    change.consume()
+                    coordinates?.let { node -> drag.move(node.localToRoot(change.position)) }
+                }
             }
         } finally {
             if (drag.tile == tile) drag.clear()
@@ -219,75 +242,148 @@ private class PreviewFrame(cell: IntOffset, geometry: WallGeometry, stage: State
     }
 }
 
-@Composable private fun FocusedWidget(id: TileId, side: Float, tile: Modifier, layout: FocusLayout, typing: Boolean,
-    save: (FocusLayout) -> Unit, expand: () -> Unit, content: @Composable (TileId) -> Unit) {
+@Composable private fun FocusSizeOptions(id: TileId, layout: FocusLayout, resize: (FocusSize) -> Unit) {
+    FocusSize.entries.forEach { size ->
+        val current = layout.scaleOf(id) == size.scale
+        DropdownMenuItem({ Text(size.label) }, { resize(size) },
+            modifier = Modifier.semantics { selected = current },
+            trailingIcon = { if (current) Icon(icons.Check,null) })
+    }
+}
+
+@Stable
+internal class WallCardBody(val actions: CardActions) {
+    private var owner by mutableStateOf<Any?>(null)
+
+    @Composable fun Content(close: (() -> Unit)? = null, home: @Composable () -> Unit = {}) {
+        val host = remember { Any() }
+        // The previous host saves the page state when it leaves composition.
+        // Wait for that before mounting the same page in the new host.
+        if (owner != null && owner !== host) return
+        CardBody(actions,close,home)
+        DisposableEffect(host) {
+            owner = host
+            onDispose { if (owner === host) owner = null }
+        }
+    }
+}
+
+@Composable private fun FocusedWidget(id: TileId, tile: Modifier, layout: FocusLayout, typing: Boolean,
+    source: TileFullScreenSource, save: (FocusLayout) -> Unit, expand: () -> Unit, body: WallCardBody?,
+    content: @Composable (TileId) -> Unit) {
     val h = hub
-    val density = LocalDensity.current
-    val scale = ((side-4f)/370f).coerceIn(if (typing) 1f else .34f,1.36f)
     val focus = LocalFocusManager.current
-    var sizing by remember { mutableStateOf(false) }
+    var actionsOpen by remember { mutableStateOf(false) }
     val name = h.tileTitle(id)
     val nav = cardActions
     val page = nav.current
-    Box(tile.background(Brush.linearGradient(listOf(lerp(ink,mint,.18f),ink,lerp(ink,mint,.11f)))).testTag("focused-${id.name}")) {
-        CompositionLocalProvider(LocalDensity provides Density(density.density*scale,density.fontScale),
-            LocalContentColor provides frost, LocalExpandWidget provides expand) {
-            if (id == TileId.MEDIA && page == null) MediaBackdrop()
-            Column(Modifier.fillMaxSize()) {
-                Row(Modifier.fillMaxWidth().height(44.dp).padding(horizontal = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    if (typing) {
-                        Text(page?.title ?: name,Modifier.weight(1f).padding(start = 8.dp),color = mint,
-                            style = MaterialTheme.typography.titleMedium,maxLines = 1,overflow = TextOverflow.Ellipsis)
-                        IconButton({ focus.clearFocus() }) { Icon(icons.KeyboardHide,"Hide keyboard",tint = mint) }
-                        return@Row
-                    }
-                    if (page != null) IconButton(nav::back) {
-                        Icon(Icons.AutoMirrored.Rounded.ArrowBack,"Back in $name",tint = mint)
-                    }
-                    Row(Modifier.weight(1f).fillMaxHeight().clip(CircleShape)
-                        .wallGestures(id,layout,save,true,expand).padding(horizontal = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically) {
-                        Icon(icons.DragIndicator,null,tint = sky)
-                        Text(page?.title ?: name,Modifier.padding(start = 8.dp),color = mint,
-                            style = MaterialTheme.typography.labelLarge,maxLines = 1,overflow = TextOverflow.Ellipsis)
-                    }
-                    if (id == TileId.MEDIA && page == null) PlaybackSettingsButton()
-                    Box {
-                        IconButton({ sizing = true }) { Icon(icons.AspectRatio,"Resize $name",tint = sky) }
-                        CompositionLocalProvider(LocalDensity provides density) {
-                            DropdownMenu(sizing,{ sizing = false }) {
-                                FocusSize.entries.forEach { size ->
-                                    val current = layout.sizeOf(id) == size
-                                    DropdownMenuItem({ Text(size.label) },{
-                                        sizing = false
-                                        save(layout.resize(id,size))
-                                    },modifier = Modifier.semantics { selected = current },
-                                        trailingIcon = { if (current) Icon(icons.Check,null) })
-                                }
-                            }
-                        }
-                    }
-                    IconButton(expand) { Icon(icons.Fullscreen,"Open $name full screen",tint = sky) }
-                    if (layout.focused.size > 1) IconButton({ save(layout.select(id)) }) {
-                        Icon(icons.Close,"Unfocus ${h.tileTitle(id)}",tint = sky)
-                    }
+    val canUnfocus = layout.focused.size > 1
+    val showActions = { actionsOpen = true }
+    val solo = { save(layout.select(id, true)) }
+    val surfaceActions = Modifier.semantics {
+        contentDescription = "Actions for $name"
+        onClick { showActions(); true }
+        customActions = listOf(
+            CustomAccessibilityAction("Focus only $name") { solo(); true },
+            CustomAccessibilityAction("Open $name full screen") { expand(); true })
+    }
+
+    @Composable fun FullScreenAndActions(modifier: Modifier = Modifier) {
+        Box(modifier) {
+            IconButton(expand,Modifier.onGloballyPositioned { source.button = it }) {
+                Icon(icons.Fullscreen,"Open $name full screen",tint = sky)
+            }
+            DropdownMenu(actionsOpen,{ actionsOpen = false }) {
+                if (page != null) DropdownMenuItem({ Text("Back in $name") }, {
+                    actionsOpen = false
+                    nav.back()
+                },leadingIcon = { Icon(Icons.AutoMirrored.Rounded.ArrowBack,null) })
+                if (id == TileId.MEDIA && page == null) DropdownMenuItem({ Text("Playback settings") }, {
+                    actionsOpen = false
+                    nav.open(Sheet.MUSIC)
+                },leadingIcon = { Icon(icons.MoreHoriz,null) })
+                if (id == TileId.CLOCK && page == null) DropdownMenuItem({
+                    Text(if (h.analogue) "Switch to digital" else "Switch to analogue")
+                }, {
+                    actionsOpen = false
+                    h.analogue = !h.analogue
+                    h.storage.setting(h.member,"analogue",h.analogue)
+                })
+                DropdownMenuItem({ Text("Open $name full screen") }, {
+                    actionsOpen = false
+                    expand()
+                },leadingIcon = { Icon(icons.Fullscreen,null) })
+                if (canUnfocus) {
+                    DropdownMenuItem({ Text("Focus only $name") }, {
+                        actionsOpen = false
+                        solo()
+                    })
+                    DropdownMenuItem({ Text("Unfocus $name") }, {
+                        actionsOpen = false
+                        save(layout.select(id))
+                    })
                 }
-                Box(Modifier.weight(1f).fillMaxWidth().then(if (typing) Modifier else Modifier.wallTaps(triple = expand))) {
-                    CardBody(nav) { content(id) }
+                if (h.layout.order.size > 1) DropdownMenuItem({ Text("Remove $name") }, {
+                    actionsOpen = false
+                    h.saveLayout(h.layout.withTile(id,false))
+                },leadingIcon = { Icon(icons.Close,null) })
+                HorizontalDivider()
+                FocusSizeOptions(id,layout) { size ->
+                    actionsOpen = false
+                    save(layout.resize(id,size))
                 }
             }
+        }
+    }
+
+    Box(tile.background(Brush.linearGradient(listOf(lerp(ink,mint,.18f),ink,lerp(ink,mint,.11f))))
+        .then(if (typing) Modifier else Modifier.wallSpreadToExpand(expand)).testTag("focused-${id.name}")) {
+        CompositionLocalProvider(LocalContentColor provides frost, LocalExpandWidget provides expand) {
+            if (id == TileId.CLOCK && h.analogue && page == null) {
+                AnalogueClockDisplay(localTime(h.now),Modifier.fillMaxSize().then(surfaceActions)
+                    .wallTaps(showActions,solo,expand).padding(10.dp))
+                FullScreenAndActions(Modifier.align(Alignment.TopEnd).padding(4.dp))
+                ResizeCorners(name)
+                return@CompositionLocalProvider
+            }
+            if (id == TileId.MEDIA && page == null) MediaBackdrop()
+            Column(Modifier.fillMaxSize()) {
+                Row(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    val title = page?.title ?: name
+                    if (typing) {
+                        Text(title,Modifier.weight(1f).padding(start = 28.dp),color = mint,
+                            style = MaterialTheme.typography.titleMedium,maxLines = 1,overflow = TextOverflow.Ellipsis)
+                        IconButton({ focus.clearFocus() }) { Icon(icons.KeyboardHide,"Hide keyboard",tint = mint) }
+                    } else {
+                        Box(Modifier.weight(1f).fillMaxHeight().clip(CircleShape)
+                            .clickable(interactionSource = null,indication = null,onClick = showActions)
+                            .then(surfaceActions).padding(start = 28.dp, end = 8.dp),contentAlignment = Alignment.CenterStart) {
+                            Text(title,color = mint,style = MaterialTheme.typography.labelLarge,
+                                maxLines = 1,overflow = TextOverflow.Ellipsis)
+                        }
+                        FullScreenAndActions()
+                    }
+                }
+                Box(Modifier.weight(1f).fillMaxWidth()
+                    .then(if (typing) Modifier else Modifier.wallTaps(showActions,solo,expand))) {
+                    body?.Content { content(id) }
+                }
+            }
+            if (!typing) ResizeCorners(name)
         }
     }
 }
 
 @Composable internal fun FocusWall(grid: CardLayout, notices: Map<String,Int>, live: LiveCard, weather: WeatherState,
-    content: @Composable (TileId) -> Unit, controls: @Composable BoxScope.(Boolean) -> Unit) {
+    content: @Composable (TileId) -> Unit, controls: @Composable BoxScope.(Boolean,TileFullScreenMotion?) -> Unit) {
     val h = hub
     var layout by remember(h.member.id,grid.order) {
         mutableStateOf(FocusLayout.restore(h.storage.value(h.member,"wall"),grid))
     }
     val drag = remember { WallDrag() }
+    val resizeTargets = remember { WallResizeTargets() }
+    var resizeDraft by remember(layout) { mutableStateOf<FocusLayout?>(null) }
     var inputOwner by remember { mutableStateOf<TileId?>(null) }
     val focus = LocalFocusManager.current
     val ime = WindowInsets.ime
@@ -295,47 +391,52 @@ private class PreviewFrame(cell: IntOffset, geometry: WallGeometry, stage: State
     val keyboardVisible by remember(ime,display) { derivedStateOf { ime.getBottom(display) > 0 } }
     val editing = inputOwner?.takeIf { keyboardVisible && h.sheet == null && it in layout.focused }
     var fullScreen by rememberSaveable(h.member.id,grid.order) { mutableStateOf<String?>(null) }
-    val cards = layout.focused.associateWith { id -> key(id) {
+    var presented by remember(h.member.id,grid.order) {
+        mutableStateOf(grid.order.find { it.name == fullScreen }?.let { TileFullScreenMotion(it,restored = true) })
+    }
+    val motion = presented
+    val open = motion?.id?.let { it.name == fullScreen } == true
+    LaunchedEffect(motion,open) {
+        if (motion != null) {
+            motion.animate(open)
+            if (!open) presented = null
+        }
+    }
+    val bodies = layout.focused.associateWith { id -> key(id) {
         val holder = rememberSaveableStateHolder()
-        remember(h,holder) { CardActions(h,holder) }
+        remember(h,holder) { WallCardBody(CardActions(h,holder)) }
     } }
+    val fullCard = bodies[motion?.id]?.takeIf { it.actions.current != null }
     val save: (FocusLayout) -> Unit = {
         layout = it
         h.storage.value(h.member,"wall",it.encode())
     }
     var origin by remember { mutableStateOf(Offset.Zero) }
+    var wallCoordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    val preferredSources = remember(h.member.id,grid.order) { mutableMapOf<TileId,TileFullScreenSource>() }
     BoxWithConstraints(Modifier.fillMaxSize().clipToBounds().testTag("wall-grid")
-        .onGloballyPositioned { origin = it.positionInRoot() }) {
+        .onGloballyPositioned { wallCoordinates = it; origin = it.positionInRoot() }) {
         if (maxWidth <= 0.dp || maxHeight <= 0.dp) return@BoxWithConstraints
         val widthPx = constraints.maxWidth
         val heightPx = constraints.maxHeight
         val density = LocalDensity.current
         val viewport = remember(h.member.id,grid.order,maxWidth,maxHeight) { WallViewport() }
         DisposableEffect(viewport) { onDispose { viewport.motion?.cancel() } }
-        val expanded = grid.order.find { it.name == fullScreen }
-        if (expanded != null) {
-            val open = cards[expanded]?.takeIf { it.current != null }
-            CompositionLocalProvider(LocalCardActions provides open) {
-                Box(Modifier.fillMaxSize().imePadding()) {
-                    WidgetFullScreen(expanded,weather,content) { fullScreen = null }
-                }
+        val expand: (TileId,TileFullScreenSource) -> Unit = { id,source ->
+            if (presented == null) {
+                focus.clearFocus()
+                presented = TileFullScreenMotion(id,source,source.frameIn(wallCoordinates))
+                fullScreen = id.name
             }
-            return@BoxWithConstraints
-        }
-        val expand: (TileId) -> Unit = { id ->
-            viewport.motion?.cancel()
-            viewport.position = Offset.Zero
-            viewport.target = IntOffset.Zero
-            viewport.zoom = 1f
-            fullScreen = id.name
         }
         val geometry = remember(layout.focused.size,maxWidth,maxHeight,viewport.anchor) {
             WallGeometry(maxWidth.value,maxHeight.value,layout.focused.size,viewport.anchor)
         }
         val wall = remember(layout) { WidgetWall(layout.order,layout.focused.first()) }
-        val area = remember(geometry,layout) { geometry.focusArea(layout) }
+        val displayedLayout = resizeDraft ?: layout
+        val area = remember(geometry,displayedLayout) { geometry.focusArea(displayedLayout) }
         val stage = animateSizeAsState(area.size,
-            spring(dampingRatio = .72f,stiffness = 420f),label = "Focus area")
+            if (resizeDraft != null) snap() else spring(dampingRatio = .72f,stiffness = 420f),label = "Focus area")
         val scope = rememberCoroutineScope()
         val pitchPx = geometry.pitch*density.density
         val latest by rememberUpdatedState(layout)
@@ -406,24 +507,38 @@ private class PreviewFrame(cell: IntOffset, geometry: WallGeometry, stage: State
             val info = summary(id,notices,live,weather)
             remember(info) { info }
         } }
-        Box(Modifier.fillMaxSize().pointerInput(viewport,pitchPx,editing) {
+        val cornerGestures = with(resizeTargets) {
+            Modifier.resizeGestures(editing == null,origin,layout) { tile,scale,finished ->
+                val next = scale?.let { layout.resize(tile,it) }
+                resizeDraft = if (finished) null else next
+                if (finished && next != null) commit(next)
+            }
+        }
+        Box(Modifier.fillMaxSize().then(if (motion != null) Modifier.clearAndSetSemantics {} else Modifier)
+            .then(cornerGestures).pointerInput(viewport,pitchPx,editing) {
             if (editing != null) return@pointerInput
             val tracker = VelocityTracker()
+            var panning = false
             detectDragGestures(
                 onDragStart = {
                     tracker.resetTracking()
-                    viewport.motion?.cancel()
-                    viewport.target = null
-                    viewport.motion = scope.launch { viewport.collapse() }
+                    panning = resizeTargets.grabbed == null
+                    if (panning) {
+                        viewport.motion?.cancel()
+                        viewport.target = null
+                        viewport.motion = scope.launch { viewport.collapse() }
+                    }
                 },
-                onDragCancel = { settle(IntOffset.Zero) },
+                onDragCancel = { if (panning) settle(IntOffset.Zero) },
                 onDragEnd = {
-                    val speed = tracker.calculateVelocity()
-                    val velocity = Offset(-speed.x/pitchPx,-speed.y/pitchPx)
-                    settle(current.landing(currentGeometry,viewport.position,velocity),velocity)
+                    if (panning) {
+                        val speed = tracker.calculateVelocity()
+                        val velocity = Offset(-speed.x/pitchPx,-speed.y/pitchPx)
+                        settle(current.landing(currentGeometry,viewport.position,velocity),velocity)
+                    }
                 }
             ) { change,delta ->
-                if (drag.tile == null) {
+                if (panning && drag.tile == null && resizeTargets.grabbed == null) {
                     change.consume()
                     tracker.addPosition(change.uptimeMillis,change.position)
                     viewport.position -= delta/pitchPx
@@ -446,10 +561,11 @@ private class PreviewFrame(cell: IntOffset, geometry: WallGeometry, stage: State
                 cells.forEach { cell -> key(viewport.anchor + cell) {
                     val id = wall.at(cell.x,cell.y)
                     val primary = nearest[id] == cell && id !in layout.focused
+                    val source = rememberFullScreenSource(id,preferredSources.takeIf { primary })
                     val hot = drag.target == id
                     val frame = remember(geometry,viewport) { PreviewFrame(cell,geometry,stage,viewport) }
                     val selected by remember(geometry,wall,viewport) { derivedStateOf { candidate == cell } }
-                    val tile = frame.place(widthPx,heightPx)
+                    val tile = frame.place(widthPx,heightPx).onGloballyPositioned { source.tile = it }
                         // At rest the central cell is covered by one or more live widgets.
                         // Only their own bounds should receive long-press drops.
                         .then(if (cell == IntOffset.Zero) Modifier else Modifier.wallTarget(id,drag))
@@ -462,14 +578,15 @@ private class PreviewFrame(cell: IntOffset, geometry: WallGeometry, stage: State
                             }
                         }
                         .then(if (primary) Modifier else Modifier.clearAndSetSemantics {})
-                        .wallDrag(id,drag,layout,commit)
-                        .wallGestures(id,layout,commit,false,{ expand(id) }) { settle(cell,solo = true) }
+                        .wallDrag(id,drag,layout,commit,resizeTargets)
+                        .wallGestures(id,layout,commit,{ expand(id,source) }) { settle(cell,solo = true) }
                     Box(tile) { WallPreview(id,summaries.getValue(id),primary,weather,frame) }
                 } }
             }
             if (editing != null) Box(Modifier.matchParentSize().background(Color.Black.copy(.52f))
                 .clickable(interactionSource = null,indication = null) { focus.clearFocus() })
-            FocusStage(viewport,geometry,area,stage,layout,drag,commit,expand,cards,editing,
+            FocusStage(viewport,area,stage,layout,resizeDraft != null,drag,resizeTargets,commit,expand,bodies,
+                fullCard,preferredSources,editing,
                 onFocus = { id,hasFocus ->
                     if (hasFocus) inputOwner = id else if (inputOwner == id) inputOwner = null
                 },content)
@@ -479,14 +596,37 @@ private class PreviewFrame(cell: IntOffset, geometry: WallGeometry, stage: State
                 .graphicsLayer { translationX = -size.width/2; translationY = -size.height-20f }
                 .background(mint,CircleShape).padding(horizontal = 20.dp,vertical = 12.dp),color = ink)
         }
-        if (editing == null) controls(drag.tile == null && cards.values.none { it.current != null })
+        if (editing == null) controls(motion == null && drag.tile == null && bodies.values.none { it.actions.current != null },motion)
+        if (motion != null) {
+            Box(Modifier.matchParentSize().graphicsLayer { alpha = motion.progress }
+                .background(ink.copy(.66f)).pointerInput(Unit) {
+                    awaitPointerEventScope {
+                        while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
+                    }
+                })
+            CompositionLocalProvider(LocalCardActions provides fullCard?.actions,LocalTileFullScreenMotion provides motion) {
+                Box(Modifier.fillMaxSize().imePadding()) {
+                    Box(Modifier.fillMaxSize().then(motion.surface())) {
+                        WidgetFullScreen(motion.id,weather,content,fullCard) {
+                            if (fullScreen != null) {
+                                focus.clearFocus()
+                                motion.start = motion.source?.frameIn(wallCoordinates)
+                                    ?: preferredSources[motion.id]?.frameIn(wallCoordinates) ?: motion.start
+                                fullScreen = null
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
-@Composable private fun BoxScope.FocusStage(viewport: WallViewport, geometry: WallGeometry, area: FocusArea, stage: State<Size>,
-    layout: FocusLayout, drag: WallDrag, commit: (FocusLayout) -> Unit, expand: (TileId) -> Unit,
-    cards: Map<TileId,CardActions>, editing: TileId?, onFocus: (TileId,Boolean) -> Unit,
-    content: @Composable (TileId) -> Unit) {
+@Composable private fun BoxScope.FocusStage(viewport: WallViewport, area: FocusArea, stage: State<Size>,
+    layout: FocusLayout, resizing: Boolean, drag: WallDrag, resizeTargets: WallResizeTargets,
+    commit: (FocusLayout) -> Unit, expand: (TileId,TileFullScreenSource) -> Unit,
+    bodies: Map<TileId,WallCardBody>, fullCard: WallCardBody?, preferred: MutableMap<TileId,TileFullScreenSource>,
+    editing: TileId?, onFocus: (TileId,Boolean) -> Unit, content: @Composable (TileId) -> Unit) {
     val visible by remember(viewport) { derivedStateOf { viewport.zoom > 0f } }
     if (!visible) return
     val w = stage.value.width
@@ -494,26 +634,30 @@ private class PreviewFrame(cell: IntOffset, geometry: WallGeometry, stage: State
     val bounds = if (editing == null) Modifier.size(w.dp,ht.dp)
         else Modifier.imePadding().padding(10.dp).sizeIn(maxWidth = 760.dp,maxHeight = 640.dp).fillMaxSize()
     Box(Modifier.align(Alignment.Center).then(bounds).graphicsLayer {
-        val zoom = viewport.zoom
-        val scale = minOf(geometry.centre.width/w,geometry.centre.height/ht)*geometry.pitch
-        scaleX = scale + (1f-scale)*zoom
-        scaleY = scaleX
-        alpha = zoom.coerceIn(0f,1f)
+        alpha = viewport.zoom.coerceIn(0f,1f)
     }.background(ink)) {
         layout.focused.forEachIndexed { i,id -> key(id) {
+            val source = rememberFullScreenSource(id,preferred)
             val rect = area.frames[i]
-            val offset by animateOffsetAsState(rect.center-area.size.center,spring(.72f,420f),label = "Widget position")
-            val extent by animateSizeAsState(rect.size,spring(.72f,420f),label = "Widget size")
-            val frame = RoundedCornerShape(14.dp)
+            val offset by animateOffsetAsState(rect.center-area.size.center,
+                if (resizing) snap() else spring(.72f,420f),label = "Widget position")
+            val extent by animateSizeAsState(rect.size,if (resizing) snap() else spring(.72f,420f),label = "Widget size")
+            val frame = RoundedCornerShape(focusTileCornerRadius)
             // Keep the same composition and input connection while the IME
             // animates. Other focused cards keep their forms but receive no taps.
             val typing = id == editing
-            val placement = if (typing) Modifier.fillMaxSize() else Modifier.requiredSize(rect.width.dp,rect.height.dp)
+            val placement = if (typing) Modifier.fillMaxSize() else Modifier
+                .layout { measurable, _ ->
+                    // Measure against the animated frame so the content reflows
+                    // at the same density throughout the resize.
+                    val width = extent.width.dp.roundToPx().coerceAtLeast(1)
+                    val height = extent.height.dp.roundToPx().coerceAtLeast(1)
+                    val child = measurable.measure(Constraints.fixed(width,height))
+                    layout(width,height) { child.placeRelative(0,0) }
+                }
                 .graphicsLayer {
                     translationX = offset.x*density
                     translationY = offset.y*density
-                    scaleX = extent.width/rect.width
-                    scaleY = extent.height/rect.height
                 }
             val tile = Modifier.align(Alignment.Center)
                 .onFocusChanged { onFocus(id,it.hasFocus) }.focusGroup()
@@ -521,11 +665,14 @@ private class PreviewFrame(cell: IntOffset, geometry: WallGeometry, stage: State
                     val child = measurable.measure(constraints)
                     layout(child.width,child.height) {}
                 } else Modifier)
-                .then(placement).padding(2.dp).wallTarget(id,drag).clip(frame)
+                .then(placement).padding(2.dp).onGloballyPositioned { source.tile = it }.wallTarget(id,drag).clip(frame)
                 .border(2.dp,if (drag.target == id) frost else mint.copy(.9f),frame)
-                .then(if (typing) Modifier else Modifier.wallDrag(id,drag,layout,commit))
-            CompositionLocalProvider(LocalCardActions provides cards.getValue(id)) {
-                FocusedWidget(id,rect.minDimension,tile,layout,typing,commit,{ expand(id) },content)
+                .then(if (editing != null) Modifier else with(resizeTargets) { Modifier.resizeTarget(id) }
+                    .wallDrag(id,drag,layout,commit,resizeTargets))
+            val body = bodies.getValue(id)
+            CompositionLocalProvider(LocalCardActions provides body.actions) {
+                FocusedWidget(id,tile.profileTurn(i),layout,typing,source,commit,{ expand(id,source) },
+                    body.takeUnless { it === fullCard },content)
             }
         } }
     }
@@ -565,18 +712,27 @@ private fun pluginSummary(plugin: Plugin, h: Hub): Summary {
 @Composable private fun summary(id: TileId, notices: Map<String,Int>, live: LiveCard, weather: WeatherState): Summary {
     val h = hub
     val now = localTime(h.now)
-    val timer = h.timer
+    val entry = h.timers.primary(h.now)
+    val timer = entry?.countdown ?: Countdown(h.timers.duration)
     val timerState = when {
         timer.running(h.now) -> "Remaining"
         timer.end > 0 -> "Time’s up"
-        timer.left != timer.duration -> "Paused"
+        entry != null -> "Paused"
         else -> "Ready"
     }
     val source = if (id == TileId.LIVE && live != LiveCard.SUGGESTIONS) TileId.valueOf(live.name) else id
     return when (source) {
-        TileId.TIMER -> Summary(icons.Timer,timer.display(h.now),timerState,true)
+        TileId.TIMER -> Summary(icons.Timer,timer.display(h.now),
+            if (h.timers.entries.size > 1) "${h.timers.entries.size} timers · $timerState" else timerState,true)
         TileId.CLOCK -> if (h.analogue) Summary(icons.Schedule,now.format(dayAndDate))
             else Summary(icons.Schedule,now.format(shortTime),now.format(dayAndDate),true)
+        TileId.WEATHER -> weather.data?.let {
+            Summary(weatherIcon(it.code),"${it.degrees}°C",conditions(it.code),numeric = true)
+        } ?: Summary(icons.CloudQueue,when {
+            weather.city == null -> "Choose a city"
+            weather.failed -> "Weather unavailable"
+            else -> "Updating…"
+        },weather.city?.label.orEmpty())
         TileId.AGENDA -> {
             val event = remember(h.agenda.calendars,h.now/60000) {
                 h.agenda.calendars.asSequence().flatMap { it.events.asSequence() }
@@ -626,6 +782,11 @@ private fun pluginSummary(plugin: Plugin, h: Hub): Summary {
         })
         TileId.SAVED -> Summary(Icons.AutoMirrored.Rounded.MenuBook,h.clips.firstOrNull()?.title ?: "Nothing saved",
             if (h.clips.isEmpty()) "" else "${h.clips.size} saved")
+        TileId.RECIPES -> {
+            val recipes = remember(h.clips) { h.clips.filter { it.recipe != null } }
+            Summary(icons.RestaurantMenu,recipes.firstOrNull()?.title ?: "Find or import a recipe",
+                if (recipes.isEmpty()) "" else "${recipes.size} saved")
+        }
         TileId.DEVICES -> Summary(icons.Home,when {
             h.busy -> "Refreshing…"
             h.devices.isEmpty() -> "No devices"
@@ -645,6 +806,12 @@ private fun pluginSummary(plugin: Plugin, h: Hub): Summary {
     val base = lerp(ink,LocalAccents.current.shadow,.73f)
     Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(
         lerp(base,tone,.11f),lerp(base,tone,.22f),base)))) {
+        if (id == TileId.CLOCK && h.analogue) {
+            AnalogueClockDisplay(localTime(h.now), Modifier.fillMaxSize()
+                .then(frame.content(TransformOrigin.Center,1.4f)).padding(8.dp)
+                .then(if (primary) Modifier.testTag("summary-${id.name}") else Modifier))
+            return@Box
+        }
         val compact = maxWidth < 200.dp || maxHeight < 140.dp
         val pad = when {
             maxHeight < 110.dp || maxWidth < 125.dp -> 6.dp
@@ -678,7 +845,7 @@ private fun pluginSummary(plugin: Plugin, h: Hub): Summary {
                     CircularProgressIndicator({fraction},ring,color = tone.copy(.70f),
                         trackColor = tone.copy(.13f),strokeWidth = art*.055f)
                 }
-                id == TileId.CLOCK && !h.analogue -> {
+                id == TileId.CLOCK -> {
                     Canvas(motif) {
                         val r = size.minDimension/2
                         for (i in 0 until 36) {
@@ -688,21 +855,6 @@ private fun pluginSummary(plugin: Plugin, h: Hub): Summary {
                                 r*.028f,StrokeCap.Round)
                         }
                         drawCircle(tone.copy(.27f),r*.52f)
-                    }
-                }
-                id == TileId.CLOCK -> {
-                    val now = localTime(h.now)
-                    Canvas(motif) {
-                        val R = size.minDimension/2
-                        fun spoke(i: Float) = Offset(kotlin.math.sin(i*Math.PI/30).toFloat(),-kotlin.math.cos(i*Math.PI/30).toFloat())
-                        for (i in 0..59) {
-                            val mark = spoke(i.toFloat())*R
-                            val major = i%5 == 0
-                            drawLine(tone.copy(if (major) .68f else .28f),center+mark*(if (major) .77f else .87f),
-                                center+mark*.93f,R*(if (major) .03f else .012f),StrokeCap.Round)
-                        }
-                        drawLine(tone.copy(.8f),center,center+spoke(now.hour*5+now.minute/12f)*R*.46f,R*.075f,StrokeCap.Round)
-                        drawLine(tone.copy(.8f),center,center+spoke(now.minute.toFloat())*R*.70f,R*.046f,StrokeCap.Round)
                     }
                 }
                 id == TileId.AGENDA && weather.data != null -> {

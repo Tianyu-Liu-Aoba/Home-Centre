@@ -153,10 +153,13 @@ internal object PluginFormat {
 internal class PluginLibrary(private val storage: Household, private val member: Member) {
     var installed by mutableStateOf(load())
         private set
-    private val books = mutableMapOf<String,StockBook>()
+    private val books = mutableMapOf<Pair<String,String>,StockBook>()
     fun stock(plugin: Plugin): StockBook {
         require(plugin.stock && find(plugin.id) == plugin)
-        return books.getOrPut(plugin.id) { StockBook(storage,member,plugin) }
+        // Read the revision so an open stock tile updates when its list changes.
+        storage.stockSharingRevision
+        val owner = storage.stockOwner(member,plugin.id) ?: member
+        return books.getOrPut(owner.id to plugin.id) { StockBook(storage,owner,plugin) }
     }
     private val values = mutableStateMapOf<String, Int>()
 
@@ -211,8 +214,12 @@ internal class PluginLibrary(private val storage: Household, private val member:
 
     private fun save(next: List<Plugin>, layout: CardLayout): CardLayout {
         installed.filter { it.stock && it !in next }.forEach { old ->
-            if (next.none { it.stock && it.id == old.id }) stock(old).clear()
-            books.remove(old.id)
+            if (next.none { it.stock && it.id == old.id }) {
+                storage.useStock(member,old.id,null)
+                storage.shareStock(member,old.id,false)
+                StockBook(storage,member,old).clear()
+            }
+            books.keys.removeAll { it.second == old.id }
         }
         val keep = mutableMapOf<String,Int>()
         next.forEach { plugin ->

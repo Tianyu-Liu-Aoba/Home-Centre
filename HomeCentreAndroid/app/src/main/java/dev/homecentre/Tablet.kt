@@ -7,9 +7,7 @@ import android.media.MediaMetadata
 import android.media.session.MediaController
 import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
-import android.os.Build
 import android.service.notification.NotificationListenerService
-import java.util.Locale
 
 class PlaybackAccess : NotificationListenerService() {
     override fun onListenerConnected() { current = this }
@@ -65,51 +63,3 @@ class Music(private val context: Context) {
 val MediaController.playing get() = playbackState?.state == PlaybackState.STATE_PLAYING
 val MediaController.song get() = metadata?.getString(MediaMetadata.METADATA_KEY_TITLE)
 val MediaController.artist get() = metadata?.getString(MediaMetadata.METADATA_KEY_ARTIST)
-
-data class Countdown(val duration: Long = 300000, val end: Long = 0, val left: Long = duration) {
-    fun remaining(now: Long) = if (end == 0L) left else (end - now).coerceIn(0L, duration)
-    fun running(now: Long) = end > now
-    fun toggle(now: Long) = if (running(now)) copy(end = 0, left = remaining(now))
-        else copy(end = now + (remaining(now).takeIf { it > 0 } ?: duration))
-    fun display(now: Long): String {
-        val sec = (remaining(now) + 999) / 1000
-        return if (sec >= 3600) String.format(Locale.ROOT, "%02d:%02d:%02d", sec/3600, sec/60%60, sec%60)
-        else String.format(Locale.ROOT, "%02d:%02d", sec / 60, sec % 60)
-    }
-}
-
-class KitchenTimer(private val ctx: Context) {
-    private val prefs = ctx.getSharedPreferences("timer", Context.MODE_PRIVATE)
-    private val alarm = ctx.getSystemService(AlarmManager::class.java)
-    private val notices = ctx.getSystemService(NotificationManager::class.java)
-    val exact get() = Build.VERSION.SDK_INT < 31 || alarm.canScheduleExactAlarms()
-    val notifications get() = notices.areNotificationsEnabled()
-    fun read() = Countdown(prefs.getLong("duration", 300000), prefs.getLong("end", 0),
-        prefs.getLong("left", 300000))
-    fun set(timer: Countdown) {
-        val intent = Intent(ctx, TimerReceiver::class.java).putExtra("end", timer.end)
-        val pending = PendingIntent.getBroadcast(ctx, 0, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-        alarm.cancel(pending)
-        notices.cancel(7)
-        prefs.edit().putLong("duration", timer.duration).putLong("end", timer.end)
-            .putLong("left", timer.left).apply()
-        if (timer.end > 0) {
-            if (exact) alarm.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, timer.end, pending)
-            else alarm.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, timer.end, pending)
-        }
-    }
-}
-
-class TimerReceiver : BroadcastReceiver() {
-    override fun onReceive(context: Context, intent: Intent) {
-        val timer = KitchenTimer(context).read()
-        if (timer.end == 0L || timer.end != intent.getLongExtra("end", 0) || timer.running(System.currentTimeMillis())) return
-        val manager = context.getSystemService(NotificationManager::class.java)
-        manager.createNotificationChannel(NotificationChannel("timer", "Kitchen timer", NotificationManager.IMPORTANCE_HIGH))
-        if (!manager.areNotificationsEnabled()) return
-        val open = PendingIntent.getActivity(context, 0, Intent(context, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
-        manager.notify(7, Notification.Builder(context, "timer")
-            .setSmallIcon(R.drawable.home).setContentTitle("Time’s up").setContentText("Your kitchen timer has finished.")
-            .setContentIntent(open).setAutoCancel(true).build())
-    }
-}

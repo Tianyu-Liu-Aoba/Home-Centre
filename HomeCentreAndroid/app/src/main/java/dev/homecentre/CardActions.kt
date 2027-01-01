@@ -107,7 +107,7 @@ internal val cardActions: CardActions @Composable get() {
                 page.tab == Tab.SAVED -> SavedTile()
                 page.tab == Tab.DEVICES -> SmartPage(showHeading = false)
                 page.tab == Tab.SETTINGS -> CardScroll { NoticeOptions() }
-                page.tab == Tab.AGENT -> CardScroll { Agent() }
+                page.tab == Tab.AGENT -> Agent()
                 page.tab == Tab.MARKET -> CardScroll { Marketplace() }
                 page.stock != null -> CardScroll { StockPage(h.plugins.stock(page.stock)) }
             }

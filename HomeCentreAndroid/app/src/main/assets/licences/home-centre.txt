@@ -1,0 +1,9 @@
+Home Centre 0.12
+Copyright Home Centre contributors
+
+Home Centre's own code is licensed under the GNU General Public License,
+version 3. The full licence text is in airplayer.txt in this directory.
+Third-party components retain their respective licences.
+
+Corresponding source and build instructions are available at
+https://github.com/Tianyu-Liu-Aoba/Home-Centre/releases

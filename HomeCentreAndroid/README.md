@@ -1,22 +1,26 @@
 # Home Centre for Android
 
-Home Centre is a Kotlin and Jetpack Compose tablet dashboard for Android 9 and newer. Version **0.11** is a private debug prototype that runs on stock Android without root. Its Material 3 Expressive theme uses a pinned pre-release library. The dashboard starts with four resizable glass tiles. Android 12 and newer support backdrop blur. Older tablets use translucent surfaces.
+Home Centre 0.12 is a Kotlin and Jetpack Compose dashboard for tablets running Android 9 or newer. It runs on stock Android without root. The dashboard starts with four resizable tiles. Android 12 and newer support backdrop blur. Older tablets use translucent surfaces.
 
 [Project overview](../README.md) · [Profiles](#switch-by-face) · [Plugins](#plugin-marketplace) · [Focus wall](#focus-wall) · [Recipes](#cooking-from-a-recipe) · [Receivers](#receiving-media) · [Build and check](#build-and-check)
 
-This guide describes the current source. The [Obsidian progress note](../Home%20Centre/Home%20Centre%20Progress.md) records an earlier revision. Several APKs share version 0.11. See [Physical tablet checks](#physical-tablet-checks) for the installed build.
+See [Releases](https://github.com/Tianyu-Liu-Aoba/Home-Centre/releases) for versioned downloads and [Build and check](#build-and-check) to build from source. The [Obsidian progress note](../Home%20Centre/Home%20Centre%20Progress.md) records an earlier revision.
 
 ## First run
 
-1. [Build the debug APK](#build-and-check) and install it on a test device. Open **Home Centre**. The tablet works offline for notes, timers, app brightness and media volume.
+1. Install the APK for this version or [build from source](#build-and-check). Open **Home Centre**. Notes, timers, app brightness and media volume work offline. To use the tablet as a dedicated dashboard, open **Settings → Default home app** and select Home Centre in Android.
 2. Tap the profile initial at the bottom right to create a profile. Profiles are personalisation, and anyone at the tablet can switch between them. Use separate Android users where available for private app logins. Switching Home Centre profiles leaves the Android media session and kitchen timer shared.
 3. Tap the three dots on Music, then **Playback access** if you want song details and transport controls. Android grants broad notification access. The app queries active media sessions. If you also opt into notification summaries it groups eligible notifications by app without reading their text. Use the play button to launch or install Apple Music. Playback controls depend on the current player. Sign-in, audio fidelity, spatial audio and library access belong to the player. FCast and Android screen casting open separate software. See receiver setup below.
-4. Open **Control centre → Timer** to set hours, minutes and seconds with snapping wheels or select a preset. Pause or reset to change a running countdown. The panel also contains timer notification and alarm permissions. A notification is sent on expiry if allowed by Android. Without exact alarms the OS may delay it. The timer uses wall time. Manual clock changes can shift deadlines. Reboot and force-stop cancel scheduled alerts. The display restores its saved deadline on launch.
+4. Open **Control centre → Timer** to set hours, minutes and seconds or select a preset. Start more timers from the same panel. Each countdown has its own controls. The alarm repeats for up to 30 seconds at Android’s Alarm volume. Stop it in the tile or notification. Android may delay an alert if exact alarms are disabled. Changing the device clock can shift deadlines. Reboot and force-stop cancel scheduled alerts.
 5. **Saved** accepts recipes, text and links, including Android's share menu. Saved items use private app storage. They are readable by anyone who selects that profile.
 6. **Control centre → Home Assistant** accepts a Home Assistant HTTPS base URL and long-lived access token. Use a dedicated low-privilege Home Assistant user. The app reads states and calls services for lights, fans, switches and scenes. It refreshes on resume, on request and after a command. No test or simulated devices are inserted.
 7. In **Agent → Connect agent → Provider**, choose OpenAI, Claude (Anthropic), Gemini (Google), DeepSeek, Mistral or Groq. Each preset fills in the Chat Completions URL and a suggested model. Enter the provider’s API key, change the model if needed and tap **Save**. Switching providers clears the key you typed. Each profile has one agent connection. For other servers, choose **Custom** and enter the full HTTPS Chat Completions URL, model and optional bearer key. URLs must have a trusted TLS certificate. A private HTTPS service reachable via a VPN works without public port forwarding. Your agent receives up to eight recent exchanges in the current chat with each question. **Clear**, switching profiles or replacing the connection clears the conversation. You can save individual replies as notes.
 
-## Share API keys between profiles
+## Share features between profiles
+
+Open **Profiles → Shared features** to offer a stock list, join another profile’s list, or open Agent and Home Assistant sharing settings. Everyone using the same stock list can update quantities. If the owner stops sharing, each profile returns to its own list.
+
+### Share API keys between profiles
 
 1. In the profile with the saved key, open **Agent → Agent settings** or **Home Assistant settings** and tap **Share with other profiles**. For a new connection, turn on the same switch before saving.
 2. Switch to a second profile. In the same service’s settings, choose **Use [name]’s connection**. Repeat for each profile that needs access. Agent and Home Assistant sharing work independently.
@@ -79,12 +83,13 @@ Use the dashboard button beside the palette or open **Appearance → Focus wall*
 - Drag in any direction, including diagonally. Release to bring the highlighted widget into focus. A short swipe moves one tile. If you drag to a repeat of the current widget, the wall highlights a different neighbour along your swipe. Tiny movements keep your selection.
 - Smaller, dimmed previews repeat around the centre. Only the selected tile’s block rearranges to make room for it. Other blocks keep their shapes as you pan. Repeated tiles share the same data. For example, all timer previews show the same countdown. In the calendar widget, tap Local weather or the page dots to change pages.
 - The timer preview shows the time remaining in large digits. Other summaries include the next event, current track, low supplies, device counts and plugin progress. Notification summaries respect your profile setting.
-- Tap a preview to add it to the centre. Up to four tiles can stay in focus. Double-tap any preview to show only that tile. Tap a focused tile’s grip to keep it alone or use its close button to remove it from the selection.
-- Use the resize icon on a focused window for **Small**, **Standard**, **Large** or **Extra large**. Sizes are relative when several windows share the centre. Each profile remembers its choices independently of the grid.
-- Each focused card has its own back arrow and can show controls, settings and forms inside its frame. For example, keep a timer open beside a recipe. Expanding the recipe and returning keeps the cooking step and checkmarks. Android permission prompts and external apps still open separately.
+- Tap a preview to add it to the centre. Up to four tiles can stay in focus. Double-tap a tile to focus it alone or choose **Unfocus** in its actions to remove it from the centre.
+- The tile actions include **Small**, **Standard**, **Large** and **Extra large** presets. Sizes are relative when several windows share the centre. Each profile remembers its choices independently of the grid.
+- Focused tiles can show controls and forms inside their frames. Use **Back** in the tile actions to return from a form. Expanding a recipe and returning keeps its cooking step and checkmarks.
 - When the on-screen keyboard opens, the active card expands above it at normal reading size. Tap the keyboard icon in the card header, tap outside the card or dismiss the keyboard to restore the layout and keep your draft.
 - The selected wallpaper colour carries through to tile borders, controls and cooking highlights. Full-screen music still uses the album cover for its palette.
-- Triple-tap a preview, a focused tile’s surface or its grip to open full screen. Buttons and sliders retain their normal actions. The expand icon works too. Use the top-left exit button or Android Back to return to the same selection.
+- Tap a focused tile’s title or empty space to show its actions. Drag any corner to resize it. Spread two fingers on a focused tile, triple-tap it, or use the full-screen button to expand it. The tile animates from its position on the wall. **Exit full screen** or Android Back shrinks it back and restores the wall controls. Use **Remove** to take a tile out of the layout and **+** to add it back.
+- **Open chat** on the Agent tile opens a full chat page with the conversation above a message box.
 - Full screen shows a large clock or countdown, the calendar beside the weather on wide tablets, and the complete saved items, chat, device or stock views. Activity follows the selected card. Plugins retain their controls.
 - Hold and drag a preview or a focused tile onto another tile to swap their positions. Dropping on the central area replaces the tile underneath.
 - Open the top-right menu for Settings, Appearance, Profiles, Phone remote and Control centre. The bottom arrows open Smart devices and Apps. Choose Widgets to return.
@@ -100,11 +105,11 @@ In either chat, tap the microphone, speak, check the transcript and tap **Send**
 
 ### Import a cookbook or saved page
 
-Open **Recipes & notes → Import recipe** and choose a source.
+Open **Recipes → Import recipe → Choose files**. Select one PDF, HTML or MHT file, or up to 12 photos in reading order. The same importer is available from **Recipes & notes**.
 
 | Source | How to import |
 | --- | --- |
-| **Choose PDF** | Open an unlocked PDF up to 200 MB. For cookbooks longer than 12 pages, select up to 12 consecutive pages containing one recipe. |
+| **PDF** | Open an unlocked PDF up to 200 MB. For cookbooks longer than 12 pages, select up to 12 consecutive pages containing one recipe. |
 | **Photos** | Select up to 12 clear photos. Include the title, quantities and full method in reading order. |
 | **HTML** | Select a saved page up to 12 MB or paste its HTML. Home Centre extracts recipe data or visible text locally without running page scripts. |
 | **MHT** | Select a browser archive ending in `.mht` or `.mhtml`. Home Centre looks for the main HTML page within the first 200 MB and reads up to 12 MB of decoded HTML. It skips embedded images and styles. Review the extracted text before saving. |
@@ -119,7 +124,7 @@ For Xiachufang (下厨房), choose **Open Xiachufang to verify** if the site req
 
 If you have connected an agent, **Organize with my agent** sends the recipe or extracted page text to that profile’s agent. It selects source lines on unstructured pages and identifies ingredients for each step. The current step’s ingredients appear first, with separate highlights. Checkmarks stay with their ingredients as the list changes. Check the selection against the source, especially for pages containing several recipes. You can reimport the original without the agent.
 
-The cooking view keeps the screen awake. Check off ingredients, adjust instruction size with the text buttons, and move one step at a time with **Back** and **Next**. If a step runs past the bottom of the screen, tap **More** to continue reading it. On a narrow screen tap **Ingredients** to switch views. The original link or text and the prepared steps stay in this profile for offline use. Editing the source clears the prepared steps.
+The cooking view keeps the screen awake. Use **Portions** to scale by yield or by the amount of an ingredient you have. Start a suggested countdown from the **Timer** button on a step with a duration. Check off ingredients, adjust instruction size with the text buttons, and move one step at a time with **Back** and **Next**. Tap **More** to continue reading a long step. On a narrow screen tap **Ingredients** to switch views. The original link or text and the prepared steps stay in this profile for offline use. Editing the source clears the prepared steps.
 
 ## Widgets and apps
 
@@ -129,11 +134,15 @@ From the central widgets, swipe right for **Smart devices** on the left, or swip
 
 The agenda shows upcoming and ongoing items through the next 90 days, with a seven-day lookback for ongoing events. It uses [Biweekly](https://github.com/mangstadt/biweekly) for iCalendar parsing, including recurrence and exceptions. The prototype accepts one VCALENDAR per input, limits files to 5 MiB and skips support for sub-hourly recurrence. Swipe up inside the calendar tile or tap Local weather to choose a city. City search and forecasts use [Open-Meteo](https://open-meteo.com/). No GPS access is requested.
 
+### Bilibili
+
+Open **Apps → Bilibili**. Enter a video URL, a `b23.tv` share link, a BV code or an AV code, then tap **Watch video**. In the viewer, **Embedded player** switches to Bilibili’s embedded playback page. **Open in Bilibili** opens the link externally. When reviewing a Bilibili link in Saved, choose **Watch in Home Centre** to open the same viewer. Playback depends on the clip, region and device. The viewer loaded on the Lenovo test tablet, but media requests failed for the two clips tested there.
+
 ## Colours and live cards
 
 Long-press a card and drag it onto another card to swap them. Hold and release to enter the editor without moving anything. Drag a coloured corner to change the row width split and the shared row height. On narrow screens drag vertically to set the individual height. The pin keeps a card in place during automatic changes. For the activity card, tap its name to pin the timer, agent, notifications or suggestions even when idle. Notification access remains opt-in. Choose **Done** to save for this profile, **×** to discard or **Reset layout → Done** to restore automatic placement and sizing. Open a panel such as the timer to see the dashboard blur behind it on Android 12 and later.
 
-In the editor, tap **Add tile** to add a dedicated timer, agent, notifications, smart devices or recipes and notes tile. Each can be added once. They appear below the four original cards. Scroll by dragging outside the edit labels, then drag a label onto another card or tap the up arrow to bring it forward. The last tile spans the row when there is an odd number. Use the × above an extra tile to remove it from this profile’s layout. Its data stays intact. A dedicated timer, agent or notification tile takes that activity out of automatic rotation. An explicit activity pin still wins.
+In the editor, tap **Add tile** to add Timer, Recipes, Weather, Agent, Notifications, Smart devices or Recipes & notes. The Recipes tile lists saved recipes with quick access to finding, importing and cooking. Timer controls the shared kitchen countdown. The extra tiles appear below the four original cards. Scroll by dragging outside the edit labels, then drag a label onto another card or tap the up arrow to bring it forward. The last tile spans the row when there is an odd number. Use the × above an extra tile to remove it from this profile’s layout. Its data stays intact. A dedicated timer, agent or notification tile takes that activity out of automatic rotation. An explicit activity pin still wins.
 
 Open **Appearance** to choose Lagoon, Sunset or a photo. **Pick from wallpaper** samples the wallpaper locally, groups similar colours and ignores tiny patches. Dominant picks the largest group. Colourful balances colour intensity with area. Darkest and Lightest use luminance. Most saturated and Least saturated use HSV saturation. Most vivid uses HSV value. You can also tap a swatch directly or use Classic. Automatic methods follow wallpaper changes.
 
@@ -159,7 +168,7 @@ This build targets 64-bit ARM tablets and x86-64 emulators. Connect both devices
 - **Bluetooth speaker mode** requires Android's A2DP Sink profile. On the Lenovo TB710FU tested with Android 17, the Bluetooth service reported A2DP Source enabled and A2DP Sink disabled. Home Centre cannot enable that system profile. Pairing the tablet to a Bluetooth speaker sends tablet audio out.
 - **Google Cast → Start Cast here** runs [OpenChromecast](https://github.com/yukarikaname/openchromecast) on port 8009. From a compatible sender, choose Home Centre and send a public HTTPS media link such as an MP4. The tablet fetches the link itself. Anyone who can reach the receiver may send links while it is open. Keep it on a trusted network without port forwarding. This is an experimental media receiver. Android screen mirroring, browser tab mirroring, stock YouTube, Google Home and protected content are unsupported.
 - In one-off mode tap video to reveal **Stop receiving** or use Android Back. In background mode turn off the shared switch to shut down both receivers. Multicast discovery can be blocked by guest Wi-Fi, client isolation or emulator networking. Close other Cast receivers if the port is busy.
-- **Bilibili and DLNA** use a separate [LeanCast receiver](https://github.com/addozhang/leancast/releases/latest) on the tablet. Open **Music → … → Open LeanCast · DLNA**. If it is missing, **Get LeanCast for DLNA** opens the releases page. Wide Music tiles also show a **DLNA** button when installed. On the same trusted Wi-Fi, open a video in Bilibili, tap **TV / 投屏** and select **LeanCast**. Keep LeanCast visible for video. Anyone on the network may control it. Stop it in LeanCast, independently of the AirPlay and Cast switch.
+- **DLNA casting** uses [LeanCast](https://github.com/addozhang/leancast/releases/latest). Open **Music → … → Open LeanCast · DLNA**. With LeanCast running on the same trusted Wi-Fi, open a video in the Bilibili phone app, tap **TV / 投屏** and select **LeanCast**. Keep LeanCast visible for video. Anyone on the network may control it. Stop it in LeanCast.
 - **Apple Music on Android** uses [Google Cast](https://support.apple.com/en-us/101645). LeanCast receives DLNA, and Home Centre's experimental OpenChromecast receiver does not support Apple Music. To use that phone picker, choose a compatible Google Cast device.
 - **Other receiver apps** retains shortcuts for standalone AirPlayer and [AirScreen](https://play.google.com/store/apps/details?id=com.ionitech.airscreen). Stop those sessions inside the corresponding app. Home Centre's playback controls can operate an external receiver when it publishes a media session and playback access is enabled.
 
@@ -218,9 +227,7 @@ $shortHome = (New-Object -ComObject Scripting.FileSystemObject).GetFolder($env:U
 
 ### Emulator checks
 
-The 30 December 2026 build passed **76 JVM tests across 15 suites**. Both [SharedConnectionTest](app/src/androidTest/java/dev/homecentre/SharedConnectionTest.kt) cases passed on an isolated Home Centre Mosaic emulator with test credentials. They cover joining, rotating a key, leaving, revocation, restoring personal connections and deleting the original profile.
-
-Earlier builds passed both [FocusWallTest](app/src/androidTest/java/dev/homecentre/FocusWallTest.kt) cases and seven stock, marketplace and widget checks. For additional coverage on the current build, run `WallNavigationTest`, `RecipeNavigationTest`, `RecipeBrowserTest`, `RecipePdfTest` and `RecipeFileTest` on an isolated emulator.
+The 0.12 tablet build passed **92 JVM tests**. Eight targeted emulator checks passed, including full-screen animation in both directions, cooking progress across the transition, wall navigation and phone remote recreation. Four checks for keyboard, ingredient and Bilibili navigation also failed with the original transition on the same emulator.
 
 For the wall tests, launch **Device Manager → Home Centre Mosaic** (`Home_Centre_Mosaic`, Android 16, 1920 × 1280 at 260 dpi). With only the test emulator connected, run the following from this folder.
 
@@ -236,7 +243,7 @@ Run instrumented tests on an isolated emulator with background receiving off and
 
 ### Physical tablet checks
 
-On 30 December 2026 the Lenovo TB710FU received an in-place update with shared connections, the camera continuity fix and the expanded recipe importer. Android retained the original installation, and Home Centre launched successfully. Several revisions use version 0.11 (11). The installed debug APK matched the tested APK with SHA-256 `c72fe223e1a713ebe47ac6e3926aeb93f0f9abb22aab4237b7a9fe43d78e81b6`.
+On 31 December 2026 the Lenovo TB710FU received an in-place update to the 0.12 (12) development build. Its installed APK matched the tested APK with SHA-256 `f8a6753aa7a15c951b448b8c8582cd243aa382080cf330b95ed3ec3cc19c9605`.
 
 Live provider requests from a linked profile, household face matching and real cookbook imports still need hands-on verification. To check sharing, link a second profile to a dedicated test account, make one request, then stop sharing and verify that the second profile returns to its previous connection.
 

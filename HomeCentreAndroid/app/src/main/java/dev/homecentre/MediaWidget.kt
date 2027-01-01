@@ -91,8 +91,8 @@ private fun receiverName(id: String) = when(id) {
     }
     val shared = Casting.session(airplay)
     BackgroundOption()
-    Text(if (airplay) "For song titles and artists, select Home Centre from the AirPlay menu in your music app. Screen Mirroring may only send sound and video. Use trusted Wi-Fi."
-        else "OpenChromecast plays HTTPS links from compatible senders. Apple Music on Android, protected video and screen mirroring are unsupported. Use trusted Wi-Fi only.")
+    Text(if (airplay) "Use your music app’s AirPlay menu for track info; Screen Mirroring skips it. Trusted Wi-Fi only."
+        else "Plays HTTPS links from Cast senders. No Apple Music, DRM or mirroring. Trusted Wi-Fi only.")
     Button({
         nav.back()
         ctx.startActivity(Intent(ctx, ReceiverActivity::class.java)
@@ -156,10 +156,11 @@ internal fun MediaMetadata.artwork() = getBitmap(MediaMetadata.METADATA_KEY_ALBU
     ))))
 }
 
-@Composable internal fun AirPlayCover(art: android.graphics.Bitmap, side: Dp) {
-    val shape = RoundedCornerShape(side * .14f)
+private val AlbumCoverShape = RoundedCornerShape(14)
+
+@Composable internal fun AirPlayCover(art: android.graphics.Bitmap, modifier: Modifier) {
     Image(art.asImageBitmap(), "AirPlay album artwork",
-        Modifier.size(side).clip(shape).border(1.dp, Color.White.copy(.18f), shape),
+        modifier.clip(AlbumCoverShape).border(1.dp, Color.White.copy(.18f), AlbumCoverShape),
         contentScale = ContentScale.Crop)
 }
 
@@ -228,24 +229,30 @@ internal val LocalMediaMetadata = compositionLocalOf<MediaMetadata?> { null }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         if (!focused && !full && cover != null && air != null) AirPlayBackdrop(cover)
         val compact = maxHeight < 300.dp || maxWidth < 315.dp
-        val pad = if (compact) 14.dp else 20.dp
-        val gap = if (compact) 12.dp else 16.dp
-        val side = minOf(maxWidth*.32f, (maxHeight - pad*2 - if (compact) 112.dp else 148.dp).coerceAtLeast(48.dp))
+        val wall = focused && !full
+        val pad = if (wall) 10.dp else if (compact) 14.dp else 20.dp
+        val gap = if (compact || wall) 12.dp else 16.dp
+        val showArtwork = !wall || maxWidth >= 184.dp && maxHeight >= 154.dp
+        // Use a share of the card width and fit the square into the space
+        // left by the playback controls. Track details keep the rest.
+        val artwork = if (wall) Modifier.widthIn(max = minOf(maxWidth * .44f,(maxWidth - 120.dp).coerceAtLeast(0.dp))).aspectRatio(1f)
+            else Modifier.size(minOf(maxWidth*.32f,
+                (maxHeight - pad*2 - if (compact) 112.dp else 148.dp).coerceAtLeast(48.dp)))
         @Composable fun Artwork() {
             when {
-                cover == null -> Vinyl(Modifier.size(side))
-                air != null -> AirPlayCover(cover, side)
-                else -> Image(cover.asImageBitmap(),"Album art",Modifier.size(side).clip(RoundedCornerShape(side*.14f)),contentScale = ContentScale.Crop)
+                cover == null -> Vinyl(artwork)
+                air != null -> AirPlayCover(cover, artwork)
+                else -> Image(cover.asImageBitmap(),"Album art",artwork.clip(AlbumCoverShape),contentScale = ContentScale.Crop)
             }
         }
         @Composable fun Details(modifier: Modifier) {
             Column(modifier, verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 Text(title, fontWeight = FontWeight.SemiBold.adjusted(), fontFamily = headingFamily,
-                    fontSize = if (compact) 19.sp else 23.sp,
+                    fontSize = if (compact || wall) 19.sp else 23.sp,
                     lineHeight = 1.12.em, maxLines = if (compact) 1 else 2, overflow = TextOverflow.Ellipsis)
                 if (!artist.isNullOrBlank()) Text(artist,
                     color = if (cover != null && air != null) Color.White.copy(.86f) else sky,
-                    fontSize = if (compact) 14.sp else 15.sp,
+                    fontSize = if (compact || wall) 14.sp else 15.sp,
                     lineHeight = 1.24.em, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 if (lyrics != null && h.lyrics && h.sheet != Sheet.LYRICS) {
                     key(lyrics.song,h.member.id) { LyricContent(lyrics,false) }
@@ -306,7 +313,7 @@ internal val LocalMediaMetadata = compositionLocalOf<MediaMetadata?> { null }
                 }
                 Row(Modifier.fillMaxWidth().weight(1f), verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(gap)) {
-                    Artwork()
+                    if (showArtwork) Artwork()
                     Details(Modifier.weight(1f))
                     if (!focused && !idle) PlaybackSettingsButton()
                     if (idle && !focused) FilledIconButton({ ctx.apple() },Modifier.size(48.dp),

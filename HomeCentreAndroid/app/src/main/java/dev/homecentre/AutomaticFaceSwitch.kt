@@ -39,9 +39,9 @@ import kotlinx.coroutines.channels.Channel
 import kotlin.math.abs
 
 internal enum class FaceCheckMode(val label: String, val detail: String) {
-    FAST("Fast", "Keeps the front camera open on the dashboard and the screen awake while plugged in."),
-    BALANCED("Balanced", "Brief scans on light changes and about every 10 seconds in steady light."),
-    LIGHT_ONLY("Light changes only", "Brief scans when lighting changes. People who cast no shadow may be missed.")
+    FAST("Fast", "Camera stays open; screen stays awake on power."),
+    BALANCED("Balanced", "Scans on light changes or every ~10 s."),
+    LIGHT_ONLY("Light changes only", "Scans on light changes only; may miss steady light.")
 }
 
 // A change in illuminance can bring the next scan forward. It never identifies a person.

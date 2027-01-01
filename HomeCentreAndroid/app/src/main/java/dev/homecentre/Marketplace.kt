@@ -186,15 +186,15 @@ private const val TEMPLATE = """{
             Glass(Modifier.fillMaxWidth().height(260.dp)) { PluginTile(plugin, preview = true) }
             Text("${plugin.author}  ·  ${plugin.id}  ·  v${plugin.version}", color = colors.primary)
             Text(plugin.description)
-            if (old != null) Text("Replaces ${old.name} by ${old.author} (v${old.version}). Matching state keys are kept.")
-            if (plugin.stock) Text("Tracks supplies in this profile. You can turn alerts on or off for each item.")
+            if (old != null) Text("Replaces ${old.name} v${old.version} by ${old.author}. Keeps matching keys.")
+            if (plugin.stock) Text("Tracks supplies with optional per-item alerts.")
             if (old?.stock == true && !plugin.stock) Text("This update deletes your stock list and alerts.", color = colors.error)
             val actions = plugin.blocks.filterIsInstance<Block.Action>()
             if (actions.isNotEmpty()) {
                 Text("Opens only when tapped", style = MaterialTheme.typography.titleMedium)
                 actions.forEach { Text("•  ${it.label} → ${it.target}") }
             }
-            Text("Author details are self-declared. Install only files you trust. Preview changes are temporary.",
+            Text("Install only trusted files. Previews aren’t saved.",
                 style = MaterialTheme.typography.bodySmall)
             if (issue != null) Text(issue, color = colors.error)
             else {
@@ -210,7 +210,7 @@ private const val TEMPLATE = """{
         }
     } else if (draft != null) {
         MarketDialog("Plugin editor", icons.Code, { draft = null; error = null }) {
-            Text("Edit this example or paste your own JSON. Use a new ID for a copy, or increase version for an update.")
+            Text("Edit or paste JSON. New ID copies; higher version updates.")
             OutlinedTextField(draft.orEmpty(), {
                 if (it.length <= 32768) { draft = it; error = null }
                 else error = "Maximum size is 32 KiB."

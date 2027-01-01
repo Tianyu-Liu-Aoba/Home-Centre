@@ -11,6 +11,61 @@ import java.util.UUID
 class StockFlowTest {
     @get:Rule val compose = createAndroidComposeRule<MainActivity>()
 
+    @Test fun profilesCanEditOneListAndRestoreTheirOwnOnRevocation(): Unit = with(compose) {
+        val h = ViewModelProvider(activity)[Hub::class.java]
+        val original = h.member
+        val owner = Member(UUID.randomUUID().toString(),"Stock owner")
+        val borrower = Member(UUID.randomUUID().toString(),"Stock borrower")
+        val plugin = activity.assets.open("plugins/homecentre.stock.json").bufferedReader().use {
+            PluginFormat.parse(it.readText())
+        }
+        fun ownList(member: Member, name: String) {
+            h.storage.save(member)
+            h.switchTo(member.id)
+            h.layout = h.plugins.install(plugin,h.layout,true)
+            h.plugins.stock(plugin).save(Supply(name,4,0,alerts = false))
+        }
+        try {
+            runOnIdle {
+                ownList(borrower,"Private supplies")
+                ownList(owner,"Shared supplies")
+                h.sheet = Sheet.PEOPLE
+            }
+            onNodeWithText("Shared features").performClick()
+            onNode(isToggleable()).performClick()
+            runOnIdle {
+                check(h.storage.offersStock(owner,plugin.id))
+                h.switchTo(borrower.id)
+                h.sheet = Sheet.SHARING
+            }
+            onNodeWithText("Use shared list").performScrollTo().performClick()
+            onNodeWithText("Shared by Stock owner",substring = true).assertExists()
+            runOnIdle {
+                check(h.plugins.stock(plugin).owner == owner)
+                h.openStock(plugin)
+            }
+            onNodeWithContentDescription("Decrease Shared supplies").performScrollTo().performClick()
+            runOnIdle {
+                h.switchTo(owner.id)
+                check(h.plugins.stock(plugin).items.single().count == 3)
+                h.sheet = Sheet.SHARING
+            }
+            onNode(isToggleable()).performClick()
+            runOnIdle {
+                h.switchTo(borrower.id)
+                val privateBook = h.plugins.stock(plugin)
+                check(privateBook.owner == borrower && privateBook.items.single().name == "Private supplies")
+                check(PluginLibrary(h.storage,owner).stock(plugin).items.single().count == 3)
+            }
+        } finally {
+            runOnIdle {
+                h.switchTo(original.id)
+                h.storage.remove(owner.id)
+                h.storage.remove(borrower.id)
+            }
+        }
+    }
+
     @Test fun installTrackRestockAndRemove(): Unit = with(compose) {
         val h = ViewModelProvider(activity)[Hub::class.java]
         val original = h.member.id

@@ -3,6 +3,7 @@ package dev.homecentre
 import android.content.Context
 import android.graphics.Bitmap
 import android.net.ConnectivityManager
+import android.net.Network
 import android.net.NetworkCapabilities
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.qrcode.QRCodeWriter
@@ -19,10 +20,18 @@ import java.util.concurrent.TimeUnit
 
 fun wifiAddress(context: Context): InetAddress? {
     val cm = context.getSystemService(ConnectivityManager::class.java)
-    val net = cm.activeNetwork ?: return null
-    if (cm.getNetworkCapabilities(net)?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) != true) return null
-    return cm.getLinkProperties(net)?.linkAddresses?.map { it.address }
-        ?.firstOrNull { it is Inet4Address && it.isSiteLocalAddress }
+    fun privateAddress(network: Network): InetAddress? {
+        val capabilities = cm.getNetworkCapabilities(network) ?: return null
+        if (!capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
+            !capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)) return null
+        return cm.getLinkProperties(network)?.linkAddresses
+            ?.firstOrNull { it.address is Inet4Address && it.address.isSiteLocalAddress }?.address
+    }
+
+    cm.activeNetwork?.let(::privateAddress)?.let { return it }
+    // Pairing is a one-time lookup. The app's default network can be a VPN over Wi-Fi.
+    @Suppress("DEPRECATION")
+    return cm.allNetworks.firstNotNullOfOrNull(::privateAddress)
 }
 
 fun qrCode(link: String): Bitmap {
